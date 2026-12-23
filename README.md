@@ -1,24 +1,35 @@
 # LexiScan
 
-**Upload a contract and see its risky clauses, with the exact sentence behind each one.**
+**See what you are about to sign.** LexiScan marks the clauses to push back on in your own contract, lists the
+protections that are missing, and helps you ask for better terms. It reads English and French.
 
-![A contract analysis: risk level, summary, and each risk with its quote](docs/analysis.png)
+![A contract with highlighted clauses, and a fairer version with the changes marked](docs/review.png)
 
-LexiScan reads a PDF or a photo of a contract, looks for 18 kinds of risky clause (indemnity, auto-renewal,
-non-compete, unilateral changes...), gives a Low / Medium / High score and suggests what to negotiate.
-It is a reading aid, not legal advice. It reads contracts in English.
+The home page runs a full review of a sample contract, or of text you paste, without an account.
 
-## How it works
+## Features
 
-1. **Text**: PDFs are read from their text layer. Scanned PDFs (first 10 pages) and images go through OCR with Tesseract.
-2. **Risks**: 18 weighted patterns. Each hit keeps the sentence that triggered it, so you can check it.
-3. **Score**: High from 10 points or 6 risks, Medium from 5 points or 3 risks.
-4. **Summary**: `facebook/bart-large-cnn` on Hugging Face, or a rule-based summary without an API key.
-5. **Report**: a PDF to download.
+| | Without AI | With AI |
+|---|---|---|
+| **Clauses** | 17 kinds of clause, highlighted in the text and sorted by how serious they are | Each clause explained, with a fairer version and the changes marked |
+| **Missing protections** | 6 checks, each with a clause to add | |
+| **Key facts** | Parties, amounts, dates and periods | |
+| **Ask the contract** | The passages that match your question best (BM25 search) | A short answer with quotes |
+| **E-mail to the other side** | A template with the points you picked | The same points, in a natural tone |
+
+There is also a PDF report, and OCR for scans and photos (English).
+
+## How it keeps the AI honest
+
+- **Quotes are checked.** A quote that is not in the contract is dropped. If no quote is left, you get the matching passages instead of the answer.
+- **Answers have a fixed shape.** The model must fill in a JSON schema, and the reply is checked again with Zod.
+- **The contract is data.** The model is told to ignore instructions written inside it.
+- **It always works.** Without a key, or if the service is down, questions and e-mails fall back to the version without AI.
 
 ## Stack
 
-Next.js 16, React 19, TypeScript, MongoDB (Mongoose), JWT in httpOnly cookies, bcrypt, Tesseract.js, pdf-parse, jsPDF, Vitest.
+Next.js 16, React 19, TypeScript, MongoDB, Zod, pdf-parse, Tesseract.js, jsPDF, Vitest. The AI goes through any
+OpenAI-compatible API: Groq by default (free tier), or Ollama on your own computer.
 
 ## Run it
 
@@ -32,13 +43,11 @@ cp .env.example .env.local   # then set MONGODB_URI and JWT_SECRET
 npm run dev                  # http://localhost:3000
 ```
 
-| Command | What it does |
-|---|---|
-| `npm test` | Unit tests: risk detection, scoring, PDF reading, report |
-| `npm run typecheck` | TypeScript check |
-| `npm run build` | Production build |
+`npm test` runs the tests, and `npm run build` makes a production build.
 
 ## Limits
 
-- Patterns find words, not meaning: a clause that *limits* your liability is flagged like one that extends it.
+- LexiScan helps you prepare. It is not legal advice.
+- Without AI it recognises words, not meaning, so an unusual wording can slip through.
+- With AI on, the clauses or the text needed for an answer are sent to the AI provider.
 - The rate limiter is in memory, so it counts per server instance.

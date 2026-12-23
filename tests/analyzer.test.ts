@@ -1,60 +1,48 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeContract, calculateScore, detectRisks } from '../lib/analyzer';
+import { analyze, checkProtections, findClauses, findFacts, scoreOf } from '../lib/analyzer';
+import { SAMPLE_CONTRACT } from '../lib/sample';
 
-const CONTRACT = `The Contractor shall indemnify the Client against all claims. This agreement will automatically renew each year. The Client may unilaterally change the fees.`;
+const ids = (text: string) => findClauses(text).map((f) => f.id);
 
-describe('detectRisks', () => {
+describe('findClauses', () => {
   it('gives the same answer every time', () => {
     // Regression: global regexes made every second analysis miss clauses.
-    const first = detectRisks(CONTRACT);
-    for (let i = 0; i < 5; i++) expect(detectRisks(CONTRACT)).toEqual(first);
-    expect(first.risks).toHaveLength(3);
+    const first = findClauses(SAMPLE_CONTRACT);
+    for (let i = 0; i < 4; i++) expect(findClauses(SAMPLE_CONTRACT)).toEqual(first);
   });
 
-  it('quotes the sentence behind each risk', () => {
-    const { evidence } = detectRisks(CONTRACT);
-    expect(evidence.map((e) => e.excerpt)).toEqual([
-      'The Contractor shall indemnify the Client against all claims.',
-      'This agreement will automatically renew each year.',
-      'The Client may unilaterally change the fees.',
-    ]);
+  it('points at the exact words of the contract', () => {
+    for (const f of findClauses(SAMPLE_CONTRACT)) expect(SAMPLE_CONTRACT.slice(f.start, f.end).replace(/\s+/g, ' ')).toBe(f.excerpt);
+    expect(findClauses(SAMPLE_CONTRACT).find((f) => f.id === 'indemnity')?.excerpt).toBe('The Contractor shall indemnify the Client against all claims arising from the services, without limit.');
   });
 
-  it('goes past a clause title to the clause itself', () => {
-    const text = '7. Termination. The Client may end this agreement at any time. Other text follows here.';
-    expect(detectRisks(text).evidence[0].excerpt).toBe('Termination. The Client may end this agreement at any time.');
-  });
-
-  it.each(['Automatic renewal applies', 'will be automatically renewed', 'an auto-renewal term'])('spots auto-renewal in "%s"', (text) => {
-    expect(detectRisks(text).risks[0]).toMatch(/^Auto-renewal/);
-  });
-
-  it('finds nothing in harmless text', () => {
-    expect(detectRisks('Thank you for lunch. See you on Monday.')).toEqual({ risks: [], evidence: [], totalWeight: 0 });
-  });
-});
-
-describe('calculateScore', () => {
   it.each([
-    [0, 0, 'Low'],
-    [5, 2, 'Medium'],
-    [3, 3, 'Medium'],
-    [10, 4, 'High'],
-    [6, 6, 'High'],
-  ])('weight %i with %i risks is %s', (weight, count, score) => {
-    expect(calculateScore(weight, count)).toBe(score);
+    ['Le contrat est renouvelé par tacite reconduction.', 'renewal'],
+    ['Le prestataire accepte une clause de non-concurrence.', 'noncompete'],
+    ['Des pénalités de 500 euros par jour sont dues.', 'penalty'],
+    ['Le client peut modifier le contrat de façon unilatérale.', 'unilateral'],
+    ['Le présent contrat est régi par le droit français.', 'law'],
+  ])('reads French: %s', (text, id) => expect(ids(text)).toContain(id));
+
+  it('is calmer when a clause works both ways', () => {
+    expect(findClauses('Each party shall indemnify the other for damage it causes.')[0]).toMatchObject({ id: 'indemnity', severity: 'low' });
   });
+
+  it('finds nothing in harmless text', () => expect(ids('Thank you for lunch. See you on Monday.')).toEqual([]));
 });
 
-describe('analyzeContract', () => {
-  it('works without a Hugging Face key', async () => {
-    delete process.env.HUGGINGFACE_API_KEY;
-    const result = await analyzeContract(CONTRACT);
-    expect(result.score).toBe('Medium');
-    expect(result.summary).toMatch(/legal agreement/);
-  });
+it('lists the protections that are missing', () => {
+  const missing = checkProtections(SAMPLE_CONTRACT).filter((p) => !p.present).map((p) => p.id);
+  expect(missing).toEqual(['late', 'cap', 'data']);
+  expect(checkProtections('La responsabilité du prestataire est limitée à 5 000 €.').find((p) => p.id === 'cap')?.present).toBe(true);
+});
 
-  it('refuses to score text that is too short', async () => {
-    expect((await analyzeContract('hello')).summary).toMatch(/too short/);
-  });
+it('reads parties, amounts, dates and periods', () => {
+  expect(findFacts(SAMPLE_CONTRACT)).toEqual({ parties: ['Northwind Example Ltd', 'Alex Sample'], amounts: ['4,000 EUR per month'], dates: ['5 January 2027'], periods: ['60 days', 'twelve months', 'one year', '24 months', '90 days notice'] });
+  expect(findFacts('Entre la société Exemple et Mme Dupont. Le prix est de 1 500 € et le contrat commence le 3 février 2027 pour six mois.')).toMatchObject({ amounts: ['1 500 €'], dates: ['3 février 2027'] });
+});
+
+it('scores by how serious the clauses are', () => {
+  expect(analyze(SAMPLE_CONTRACT).score).toBe('High');
+  expect(scoreOf([])).toBe('Low');
 });

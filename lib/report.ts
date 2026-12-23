@@ -1,16 +1,11 @@
 import { jsPDF } from 'jspdf';
+import type { Analysis } from './analyzer';
+import type { Rewrite } from './assistant';
 
 export interface ReportInput {
   fileName: string;
-  createdAt: Date;
-  analysisResult: {
-    summary: string;
-    score: string;
-    risks: string[];
-    suggestions: string[];
-    evidence?: { risk: string; excerpt: string }[];
-    analyzedAt: Date;
-  };
+  analysis: Analysis;
+  rewrites?: Rewrite[];
 }
 
 type RGB = [number, number, number];
@@ -33,8 +28,8 @@ function latin1(text: string): string {
 }
 
 /** The downloadable A4 report. Adds pages as needed, so long analyses are never cut. */
-export function generateReport({ fileName, createdAt, analysisResult }: ReportInput): Buffer {
-  const { summary, score, risks, suggestions, evidence = [], analyzedAt } = analysisResult;
+export function generateReport({ fileName, analysis, rewrites = [] }: ReportInput): Buffer {
+  const { summary, score, findings, protections, facts } = analysis;
   const doc = new jsPDF();
   let y = MARGIN;
 
@@ -61,11 +56,9 @@ export function generateReport({ fileName, createdAt, analysisResult }: ReportIn
     y += 5;
     write(text, { size: 13, bold: true, gap: 2 });
   };
-  const date = (d: Date) => new Date(d).toISOString().slice(0, 10);
 
   write('LexiScan contract risk report', { size: 20, bold: true, gap: 3 });
-  write(fileName, { color: MUTED, gap: 1 });
-  write(`Uploaded ${date(createdAt)}, analysed ${date(analyzedAt)}`, { color: MUTED, gap: 5 });
+  write(`${fileName}, ${new Date().toISOString().slice(0, 10)}`, { color: MUTED, gap: 5 });
 
   const color = SCORE_COLORS[score] ?? INK;
   doc.setFillColor(...color).roundedRect(MARGIN, y, 38, 10, 2, 2, 'F');
@@ -76,16 +69,27 @@ export function generateReport({ fileName, createdAt, analysisResult }: ReportIn
   heading('Summary');
   write(summary);
 
-  heading(`Detected risks (${risks.length})`);
-  if (risks.length === 0) write('No significant risks detected.');
-  for (const risk of risks) {
-    write(risk, { bold: true, gap: 1 });
-    const excerpt = evidence.find((e) => e.risk === risk)?.excerpt;
-    if (excerpt) write(`"${excerpt}"`, { size: 9, italic: true, color: MUTED, indent: 4, gap: 3 });
+  const known = Object.entries(facts).filter(([, values]) => values.length);
+  if (known.length) {
+    heading('Key facts');
+    for (const [name, values] of known) write(`${name[0].toUpperCase()}${name.slice(1)}: ${values.join('; ')}`, { gap: 1 });
   }
 
-  heading('Recommendations');
-  for (const suggestion of suggestions) write(`- ${suggestion}`, { gap: 1.5 });
+  heading(`Clauses to check (${findings.length})`);
+  if (!findings.length) write('No clause stands out.');
+  for (const finding of findings) {
+    const rewrite = rewrites.find((r) => r.id === finding.id);
+    write(`${finding.title} (${finding.severity})`, { bold: true, gap: 1 });
+    write(`"${finding.excerpt}"`, { size: 9, italic: true, color: MUTED, indent: 4, gap: 1 });
+    write(rewrite?.explanation || finding.why, { indent: 4, gap: 1 });
+    write(rewrite ? `Suggested wording: ${rewrite.rewrite}` : `What to ask: ${finding.ask}`, { indent: 4, gap: 4 });
+  }
+
+  const missing = protections.filter((p) => !p.present);
+  if (missing.length) {
+    heading('Not found in the contract');
+    for (const p of missing) write(`${p.title}: ${p.why} You could add: "${p.clause}"`, { gap: 2 });
+  }
 
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {

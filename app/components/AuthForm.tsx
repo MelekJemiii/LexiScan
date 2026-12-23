@@ -1,0 +1,41 @@
+'use client';
+import { useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import Logo from './Logo';
+
+export default function AuthForm({ mode }: { mode: 'login' | 'register' }) {
+  const router = useRouter();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const register = mode === 'register';
+
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/auth/${mode}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))) });
+      if (res.ok) return router.push('/dashboard');
+      setError((await res.json()).error);
+    } catch {
+      setError('No connection. Check your network and try again.');
+    }
+    setBusy(false);
+  };
+
+  return (
+    <main className="auth">
+      <Logo />
+      <h1>{register ? 'Create your account' : 'Sign in'}</h1>
+      <form onSubmit={submit}>
+        {register && <label>Name<input className="input" name="name" autoComplete="name" required /></label>}
+        <label>E-mail<input className="input" name="email" type="email" autoComplete="email" required /></label>
+        <label>Password<input className="input" name="password" type="password" minLength={register ? 8 : undefined} autoComplete={register ? 'new-password' : 'current-password'} required /></label>
+        {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+        <button className="btn btn-primary" disabled={busy}>{register ? 'Create account' : 'Sign in'}</button>
+      </form>
+      <p>{register ? <>Already have one? <Link href="/login">Sign in</Link></> : <>New here? <Link href="/register">Create an account</Link></>}</p>
+    </main>
+  );
+}

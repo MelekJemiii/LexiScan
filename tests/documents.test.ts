@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { jsPDF } from 'jspdf';
+import { analyze } from '../lib/analyzer';
+import { SAMPLE_CONTRACT } from '../lib/sample';
 import { extractText } from '../lib/ocr';
 import { generateReport } from '../lib/report';
 
@@ -17,16 +19,8 @@ describe('extractText', () => {
   });
 });
 
-describe('generateReport', () => {
-  const risks = Array.from({ length: 40 }, (_, i) => `Risk number ${i + 1} \u2014 a clause`);
-  const report = generateReport({
-    fileName: 'lease (final).pdf',
-    createdAt: new Date('2026-01-02'),
-    analysisResult: { summary: 'A summary.', score: 'High', risks, suggestions: ['Ask a lawyer.'], evidence: [{ risk: risks[0], excerpt: 'The exact sentence.' }], analyzedAt: new Date('2026-01-03') },
-  });
-
-  it('keeps every risk, over several pages', async () => {
-    const text = await extractText(report, 'application/pdf');
-    for (const part of ['lease (final).pdf', 'Risk number 1 - a clause', 'The exact sentence.', 'Risk number 40', 'Ask a lawyer.']) expect(text).toContain(part);
-  });
+it('puts every clause and every suggestion in the report', async () => {
+  const rewrites = [{ id: 'indemnity', explanation: 'You pay for their claims.', rewrite: 'Liability is capped at the fees paid.' }];
+  const text = await extractText(generateReport({ fileName: 'contrat (final).pdf', analysis: analyze(SAMPLE_CONTRACT), rewrites }), 'application/pdf');
+  for (const part of ['contrat (final).pdf', 'Northwind Example Ltd', 'Liability is capped at the fees paid.', 'You cannot work with competitors', 'Limit on liability', 'Which law applies']) expect(text.replace(/\s+/g, ' ')).toContain(part);
 });
