@@ -13,7 +13,7 @@ export async function askJson<T>(schema: z.ZodType<T>, system: string, user: str
   if (!hasAi()) return null;
   const base = (process.env.AI_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, '');
   const model = process.env.AI_MODEL || 'openai/gpt-oss-20b';
-  const { $schema: _, ...jsonSchema } = z.toJSONSchema(schema) as Record<string, unknown>;
+  const jsonSchema = { ...z.toJSONSchema(schema), $schema: undefined };
 
   try {
     const res = await fetch(`${base}/chat/completions`, {
