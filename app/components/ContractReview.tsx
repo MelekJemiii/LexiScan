@@ -3,6 +3,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { Analysis, Finding, Severity } from '@/lib/analyzer';
 import type { Answer, Email, Rewrite, Strength } from '@/lib/assistant';
 import { diffWords } from '@/lib/diff';
+import { bySide, findDuties } from '@/lib/duties';
 import { fairClause, isFrench } from '@/lib/fair';
 import { TONES, type Tone } from '@/lib/offline';
 import type { Change } from '@/lib/versions';
@@ -39,7 +40,7 @@ interface Props {
   broken?: { id: string; title: string; proof: string }[];
 }
 
-const TABS = ['Clause', 'Missing', 'Ask', 'E-mail'] as const;
+const TABS = ['Clause', 'Missing', 'Duties', 'Ask', 'E-mail'] as const;
 type Tab = (typeof TABS)[number];
 export const LEVELS: Record<Severity, string> = { high: 'Change', medium: 'Discuss', low: 'Good to know' };
 
@@ -121,6 +122,7 @@ export default function ContractReview({ name, text, analysis, actions, side, to
   const { findings, protections, facts, score, summary } = analysis;
   const missing = protections.filter((p) => !p.present);
   const french = useMemo(() => isFrench(text), [text]);
+  const sides = useMemo(() => bySide(findDuties(text)), [text]);
   const [tab, setTab] = useState<Tab>('Clause');
   const [view, setView] = useState<'contract' | 'changes'>('contract');
   const [active, setActive] = useState<string | null>(findings[0]?.id ?? null);
@@ -320,6 +322,19 @@ export default function ContractReview({ name, text, analysis, actions, side, to
                     <strong>{p.title}</strong>
                     {p.present ? <span>Found</span> : <><p>{p.why} You could add:</p><blockquote>{p.clause}</blockquote></>}
                   </div>
+                ))}
+              </div>
+            )}
+
+            {tab === 'Duties' && (
+              <div className="pane" role="tabpanel">
+                <h2>Who has to do what</h2>
+                {!sides.length && <p>No sentence with a clear duty was found, such as “The Client shall pay”.</p>}
+                {sides.map(([who, list]) => (
+                  <section key={who} className="duties">
+                    <h3>{who} <span className="pill">{list.length}</span></h3>
+                    <ul>{list.map((d, i) => <li key={i}><button onClick={() => showQuote(d.text.replace(/…$/, ''))} title="Show in the contract">{d.text}</button>{d.deadline && <span className="pill pill-medium">{d.deadline}</span>}</li>)}</ul>
+                  </section>
                 ))}
               </div>
             )}

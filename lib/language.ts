@@ -1,0 +1,1 @@
+export const isFrench = (text: string) => (text.match(/\b(le|la|les|des|du|est|une|contrat|entre|dans|pour|sera|aux)\b/gi)?.length ?? 0) > (text.match(/\b(the|of|and|shall|agreement|between|this|for|by|to)\b/gi)?.length ?? 0);

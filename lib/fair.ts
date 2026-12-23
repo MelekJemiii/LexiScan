@@ -1,4 +1,5 @@
 import type { Finding } from './analyzer';
+import { isFrench } from './language';
 
 /** Ready-made fairer wording for each kind of clause, so that a review is useful without AI. */
 const FAIR: Record<string, { en: string; fr: string }> = {
@@ -15,10 +16,15 @@ const FAIR: Record<string, { en: string; fr: string }> = {
   waiver: { en: 'Neither party gives up a right under this agreement unless it says so in writing for a specific case.', fr: 'Aucune partie ne renonce à un droit issu du contrat, sauf par écrit et pour un cas précis.' },
   assignment: { en: 'Neither party may transfer this agreement to someone else without the written consent of the other.', fr: 'Aucune partie ne peut céder le contrat à un tiers sans l\'accord écrit de l\'autre.' },
   termination: { en: 'Either party may end this agreement with thirty days of written notice. Work done until then is paid.', fr: 'Chaque partie peut mettre fin au contrat avec un préavis écrit de trente jours. Le travail réalisé jusque-là est payé.' },
+  nosolicit: { en: 'For twelve months after this agreement, neither party approaches the other\'s staff who worked on it. Public job offers are allowed.', fr: 'Pendant douze mois après la fin du contrat, aucune partie ne sollicite le personnel de l\'autre ayant travaillé sur le projet. Les offres d\'emploi publiques restent permises.' },
+  nosue: { en: 'Each party keeps the right to bring a claim, after thirty days of good-faith talks.', fr: 'Chaque partie garde le droit d\'agir en justice, après trente jours de discussion de bonne foi.' },
+  minimum: { en: 'The minimum quantity can be reduced with thirty days of written notice.', fr: 'La quantité minimale peut être réduite avec un préavis écrit de trente jours.' },
+  after: { en: 'After this agreement ends, each party returns what belongs to the other within thirty days. Any other help is quoted separately.', fr: 'À la fin du contrat, chaque partie restitue ce qui appartient à l\'autre sous trente jours. Toute autre aide fait l\'objet d\'un devis.' },
+  audit: { en: 'The Client may check the records of this agreement once a year, with thirty days of written notice and at its own cost.', fr: 'Le Client peut vérifier les documents liés au contrat une fois par an, avec un préavis écrit de trente jours et à ses frais.' },
   liability: { en: 'Each party\'s total liability is limited to the fees paid in the twelve months before the event.', fr: 'La responsabilité totale de chaque partie est limitée aux sommes payées au cours des douze mois précédant l\'événement.' },
 };
 
-export const isFrench = (text: string) => (text.match(/\b(le|la|les|des|du|est|une|contrat|entre|dans|pour|sera|aux)\b/gi)?.length ?? 0) > (text.match(/\b(the|of|and|shall|agreement|between|this|for|by|to)\b/gi)?.length ?? 0);
+export { isFrench };
 
 /** Keeps the clause number and title ("4. Indemnity.") in front of the new wording. */
 export function fairClause(finding: Finding, french: boolean): string | null {

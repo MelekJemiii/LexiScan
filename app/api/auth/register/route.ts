@@ -1,52 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { deviceOf, startSession } from '@/lib/auth';
+import { fail } from '@/lib/contracts';
 import { connectDB } from '@/lib/mongodb';
-import { hashPassword, signToken } from '../../../../lib/auth';
-import { rateLimit, getClientIP } from '../../../../lib/rateLimit';
+import { hashPassword, weakness } from '@/lib/passwords';
+import { getClientIP, rateLimit } from '@/lib/rateLimit';
 import User from '@/models/User';
 
+const Body = z.object({ name: z.string().trim().min(1, 'Enter your name.').max(60, 'Use a shorter name.'), email: z.email('Enter a valid e-mail.').max(200).toLowerCase(), password: z.string().max(200) });
+
 export async function POST(req: NextRequest) {
-  const ip = getClientIP(req);
-  const { allowed } = rateLimit(`register:${ip}`, 5, 60_000);
-  if (!allowed) {
-    return NextResponse.json(
-      { error: 'Too many registration attempts. Please wait a minute.' },
-      { status: 429 }
-    );
-  }
+  if (!(await rateLimit(`register:${getClientIP(req)}`, 5, 10 * 60_000)).allowed) return fail('Too many new accounts from here. Wait 10 minutes.', 429);
+  const body = Body.safeParse(await req.json().catch(() => null));
+  if (!body.success) return fail(body.error.issues[0].message, 400);
+  const { name, email, password } = body.data;
+  const weak = weakness(password, email, name);
+  if (weak) return fail(weak, 400);
 
-  try {
-    const { name, email, password } = await req.json();
-    if (![name, email, password].every((v) => typeof v === 'string' && v.trim())) {
-      return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
-    }
-    if (password.length < 8) {
-      return NextResponse.json({ error: 'Password must be at least 8 characters' }, { status: 400 });
-    }
-
-    await connectDB();
-    const existing = await User.findOne({ email: email.toLowerCase() });
-    if (existing) {
-      return NextResponse.json({ error: 'Email already registered' }, { status: 409 });
-    }
-
-    const hashed = await hashPassword(password);
-    const user = await User.create({ name, email: email.toLowerCase(), password: hashed });
-    const token = signToken({ userId: user._id.toString(), email: user.email });
-
-    const response = NextResponse.json(
-      { message: 'Account created', user: { id: user._id, name: user.name, email: user.email } },
-      { status: 201 }
-    );
-    response.cookies.set('auth_token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 24 * 7,
-      path: '/',
-    });
-    return response;
-  } catch (error) {
-    console.error('Register error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
+  await connectDB();
+  if (await User.exists({ email })) return fail('This e-mail already has an account. Sign in instead.', 409);
+  const user = await User.create({ name, email, password: await hashPassword(password), signIns: [{ at: new Date(), device: deviceOf(req.headers.get('user-agent') ?? '') }] });
+  return startSession(NextResponse.json({ ok: true }, { status: 201 }), user);
 }

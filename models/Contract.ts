@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
+import { seal, unseal } from '@/lib/crypt';
 
 export const STAGES = ['check', 'negotiating', 'ready', 'signed'] as const;
 export type Stage = (typeof STAGES)[number];
@@ -34,9 +35,15 @@ export interface IContract extends Document {
   versions: { fileName: string; text: string; at: Date }[];
   comments: Comment[];
   share: string | null;
+  shareUntil: Date | null;
+  /** How often a guest opened the link, and when they last did. */
+  opened: { count: number; last: Date | null };
   createdAt: Date;
   updatedAt: Date;
 }
+
+/** Encrypted on the way into the database, and readable again on the way out. */
+const Text = { type: String, set: seal, get: unseal };
 
 const ContractSchema = new Schema<IContract>(
   {
@@ -44,7 +51,7 @@ const ContractSchema = new Schema<IContract>(
     fileName: { type: String, required: true },
     fileType: { type: String, required: true },
     fileSize: { type: Number, required: true },
-    extractedText: { type: String, default: '' },
+    extractedText: { ...Text, default: '' },
     score: { type: String, enum: ['Low', 'Medium', 'High', null], default: null },
     findingCount: { type: Number, default: 0 },
     rewrites: [{ _id: false, id: String, explanation: String, rewrite: String }],
@@ -52,9 +59,11 @@ const ContractSchema = new Schema<IContract>(
     stage: { type: String, enum: STAGES, default: 'check' },
     party: { type: String, default: '' },
     dates: [{ _id: false, id: String, label: String, date: String }],
-    versions: [{ _id: false, fileName: String, text: String, at: Date }],
-    comments: [{ _id: false, id: String, clause: String, author: String, text: String, at: Date, guest: Boolean }],
+    versions: [new Schema({ fileName: String, text: Text, at: Date }, { _id: false, id: false })],
+    comments: [new Schema({ id: String, clause: String, author: String, text: Text, at: Date, guest: Boolean }, { _id: false, id: false, toJSON: { getters: true } })],
     share: { type: String, default: null, index: true },
+    shareUntil: { type: Date, default: null },
+    opened: { count: { type: Number, default: 0 }, last: { type: Date, default: null } },
   },
   { timestamps: true }
 );

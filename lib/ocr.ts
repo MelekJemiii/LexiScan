@@ -45,8 +45,3 @@ export async function extractText(buffer: Buffer, mimeType: string): Promise<str
 
 /** A PDF breaks lines at the edge of the page. Join a sentence that goes on, or clauses are cut in two. */
 export const joinLines = (text: string) => text.replace(/\r/g, '').replace(/([^.;:!?\s])[ \t]*\n\s*(?=\p{Ll})/gu, '$1 ');
-
-export function validateFileType(mimeType: string): boolean {
-  const allowed = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp', WORD];
-  return allowed.includes(mimeType);
-}

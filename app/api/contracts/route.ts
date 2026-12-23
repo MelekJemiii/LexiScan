@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
-import { digest, fail, MAX_TEXT, readUpload } from '@/lib/contracts';
+import { digest, fail, isOpen, MAX_TEXT, readUpload } from '@/lib/contracts';
 import { connectDB } from '@/lib/mongodb';
 import { rateLimit } from '@/lib/rateLimit';
 import Contract from '@/models/Contract';
@@ -12,10 +12,10 @@ export async function GET() {
   const user = await getAuthUser();
   if (!user) return fail('Please sign in again.', 401);
   await connectDB();
-  const contracts = await Contract.find({ userId: user.userId }).select('fileName score findingCount stage party dates share createdAt updatedAt versions.at comments.guest').sort({ updatedAt: -1 }).limit(200);
+  const contracts = await Contract.find({ userId: user.userId }).select('fileName score findingCount stage party dates share shareUntil createdAt updatedAt versions.at comments.guest').sort({ updatedAt: -1 }).limit(200);
   return NextResponse.json({
     contracts: contracts.map((c) => ({
-      id: c.id, name: c.fileName, score: c.score, count: c.findingCount, stage: c.stage, party: c.party, dates: c.dates, shared: Boolean(c.share),
+      id: c.id, name: c.fileName, score: c.score, count: c.findingCount, stage: c.stage, party: c.party, dates: c.dates, shared: isOpen(c),
       version: c.versions.length + 1, comments: c.comments.length, createdAt: c.createdAt, updatedAt: c.updatedAt,
     })),
   });
@@ -25,9 +25,9 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const user = await getAuthUser();
   if (!user) return fail('Please sign in again.', 401);
-  if (!rateLimit(`upload:${user.userId}`, 20, 60 * 60_000).allowed) return fail('You can add 20 contracts an hour. Try again later.', 429);
+  if (!(await rateLimit(`upload:${user.userId}`, 20, 60 * 60_000)).allowed) return fail('You can add 20 contracts an hour. Try again later.', 429);
 
-  const form = await req.formData();
+  const form = await req.formData().catch(() => new FormData());
   const written = form.get('text');
   let source: { name: string; type: string; size: number; text: string };
   if (typeof written === 'string') {
@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
   } else {
     const upload = await readUpload(form.get('file'));
     if (upload instanceof NextResponse) return upload;
-    source = { name: upload.file.name, type: upload.file.type, size: upload.file.size, text: upload.text };
+    source = { name: upload.file.name.slice(0, 160), type: upload.type, size: upload.file.size, text: upload.text };
   }
   await connectDB();
   const contract = await Contract.create({ userId: user.userId, fileName: source.name, fileType: source.type, fileSize: source.size, ...digest(source.text) });

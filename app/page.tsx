@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import Bars from './components/Bars';
 import Icon from './components/Icon';
 import { SiteClose, SiteTop } from './components/Site';
 import TemplateCards from './components/TemplateCards';
@@ -67,6 +68,12 @@ export default function HomePage() {
             <div className="card">Two contracts mention this: the <strong>office lease</strong> and <strong>hosting terms</strong>.</div>
           </article>
         </div>
+      </section>
+
+      <section className="sec wrap">
+        <div className="split"><h2 className="big">It learned from real contracts</h2><p>We trained the reader on clauses that lawyers marked in 360 contracts, then tested it on 150 others that it had never seen.</p></div>
+        <Bars />
+        <p style={{ marginTop: 26 }}><Link className="btn btn-dark" href="/how-it-works">See every result</Link></p>
       </section>
 
       <section id="board" className="night">

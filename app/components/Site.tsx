@@ -9,6 +9,7 @@ export function SiteTop() {
         <Link href="/#product">Product</Link>
         <Link href="/#board">Follow-up</Link>
         <Link href="/templates">Templates</Link>
+        <Link href="/how-it-works">How it works</Link>
         <Link href="/privacy">Privacy</Link>
       </nav>
       <Link href="/login" className="push">Sign in</Link>
@@ -28,6 +29,7 @@ export function SiteClose() {
           <strong>LexiScan</strong>
           <Link href="/#product">Product</Link>
           <Link href="/templates">Templates</Link>
+          <Link href="/how-it-works">How it works</Link>
           <Link href="/privacy">Privacy</Link>
         </nav>
       </div>

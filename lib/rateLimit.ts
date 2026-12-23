@@ -1,59 +1,20 @@
-/**
- * Simple in-memory rate limiter.
- * For multi-instance deployments, swap the Map for a Redis store.
- */
-
-interface RateLimitEntry {
-  count: number;
-  resetAt: number;
-}
-
-const store = new Map<string, RateLimitEntry>();
-
-// Cleanup stale entries every 5 minutes
-if (typeof setInterval !== 'undefined') {
-  setInterval(() => {
-    const now = Date.now();
-    for (const [key, entry] of store.entries()) {
-      if (entry.resetAt < now) store.delete(key);
-    }
-  }, 5 * 60 * 1000);
-}
-
-export interface RateLimitResult {
-  allowed: boolean;
-  remaining: number;
-  resetAt: number;
-}
+import { connectDB } from './mongodb';
+import Limit from '@/models/Limit';
 
 /**
- * @param key      Unique identifier (e.g. IP + route)
- * @param limit    Max requests per window
- * @param windowMs Window size in milliseconds
+ * Counts attempts in the database, so that a limit holds across restarts and across servers.
+ * One atomic update per attempt: two requests at the same moment cannot both take the last place.
  */
-export function rateLimit(
-  key: string,
-  limit: number,
-  windowMs: number
-): RateLimitResult {
-  const now = Date.now();
-  const entry = store.get(key);
-
-  if (!entry || entry.resetAt < now) {
-    store.set(key, { count: 1, resetAt: now + windowMs });
-    return { allowed: true, remaining: limit - 1, resetAt: now + windowMs };
-  }
-
-  if (entry.count >= limit) {
-    return { allowed: false, remaining: 0, resetAt: entry.resetAt };
-  }
-
-  entry.count += 1;
-  return { allowed: true, remaining: limit - entry.count, resetAt: entry.resetAt };
+export async function rateLimit(key: string, limit: number, windowMs: number): Promise<{ allowed: boolean }> {
+  await connectDB();
+  const slot = Math.floor(Date.now() / windowMs);
+  const count = async () =>
+    (await Limit.findOneAndUpdate({ _id: `${key}:${slot}` }, { $inc: { count: 1 }, $setOnInsert: { until: new Date((slot + 1) * windowMs) } }, { upsert: true, returnDocument: 'after' }))!.count;
+  // Two first attempts at once can both try to insert: the second one simply counts again.
+  return { allowed: (await count().catch(count)) <= limit };
 }
 
+/** The address that the nearest proxy saw. Earlier entries of the header can be made up by the visitor. */
 export function getClientIP(req: Request): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0].trim();
-  return 'unknown';
+  return req.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() || 'unknown';
 }

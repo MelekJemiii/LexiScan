@@ -14,7 +14,7 @@ import { useToast } from '../../../components/Toast';
 import { ACCEPT } from '../../../components/Upload';
 
 interface Data {
-  contract: { id: string; fileName: string; text: string; rewrites: Rewrite[]; accepted: Record<string, string>; stage: Stage; comments: Note[]; share: string | null; version: number };
+  contract: { id: string; fileName: string; text: string; rewrites: Rewrite[]; accepted: Record<string, string>; stage: Stage; comments: Note[]; shareUntil: string | null; opened?: { count: number; last: string | null }; share: string | null; version: number };
   changes: Change[] | null;
   broken: { id: string; title: string; proof: string }[];
   analysis: Analysis;
@@ -35,8 +35,8 @@ export default function ContractPage() {
 
   const patch = async (body: object) => {
     try {
-      const { share, stage } = await api<{ share: string | null; stage: Stage }>(url, 'PATCH', body);
-      setData((d) => d && { ...d, contract: { ...d.contract, share, stage } });
+      const { share, shareUntil, stage } = await api<{ share: string | null; shareUntil: string | null; stage: Stage }>(url, 'PATCH', body);
+      setData((d) => d && { ...d, contract: { ...d.contract, share, shareUntil, stage } });
       return share;
     } catch (e) {
       toast(message(e));
@@ -112,6 +112,7 @@ export default function ContractPage() {
         <div className="toasts" style={{ bottom: 80 }}>
           <div className="card pane" style={{ width: 'min(420px, calc(100vw - 40px))', padding: 22 }} role="dialog" aria-label="Sharing link">
             <strong>Anyone with this link can read this contract and comment on it.</strong>
+            <p className="soft">{contract.shareUntil ? `It closes by itself on ${new Date(contract.shareUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}. ` : ''}{contract.opened?.count ? `Opened ${contract.opened.count} ${contract.opened.count === 1 ? 'time' : 'times'}, last on ${new Date(contract.opened.last!).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.` : 'Nobody has opened it yet.'}</p>
             <input className="input" readOnly value={link(contract.share)} aria-label="Sharing link" onFocus={(e) => e.target.select()} />
             <div className="row">
               <button className="btn btn-dark" onClick={() => setSharing(false)}>Done</button>

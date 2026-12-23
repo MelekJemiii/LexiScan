@@ -1,49 +1,37 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { deviceOf, startSession } from '@/lib/auth';
+import { fail } from '@/lib/contracts';
 import { connectDB } from '@/lib/mongodb';
-import { verifyPassword, signToken } from '../../../../lib/auth';
-import { rateLimit, getClientIP } from '../../../../lib/rateLimit';
+import { checkPassword } from '@/lib/passwords';
+import { getClientIP, rateLimit } from '@/lib/rateLimit';
+import { checkCode, fingerprint } from '@/lib/totp';
 import User from '@/models/User';
 
+const Body = z.object({ email: z.string().trim().toLowerCase().min(3).max(200), password: z.string().min(1).max(200), code: z.string().trim().max(20).optional() });
+
 export async function POST(req: NextRequest) {
-  // 10 attempts per minute per IP
-  const ip = getClientIP(req);
-  const { allowed, remaining } = rateLimit(`login:${ip}`, 10, 60_000);
-  if (!allowed) {
-    return NextResponse.json(
-      { error: 'Too many login attempts. Please wait a minute.' },
-      { status: 429, headers: { 'X-RateLimit-Remaining': '0' } }
-    );
+  const body = Body.safeParse(await req.json().catch(() => null));
+  if (!body.success) return fail('Enter your e-mail and your password.', 400);
+  const { email, password, code } = body.data;
+  // By address and by account: many addresses guessing one password are stopped too.
+  const free = (await rateLimit(`login:${getClientIP(req)}`, 20, 10 * 60_000)).allowed && (await rateLimit(`login:${email}`, 10, 15 * 60_000)).allowed;
+  if (!free) return fail('Too many attempts. Wait 15 minutes and try again.', 429);
+
+  await connectDB();
+  const user = await User.findOne({ email });
+  // The same answer, after the same time, whether or not the account exists.
+  if (!(await checkPassword(password, user?.password)) || !user) return fail('Wrong e-mail or password.', 401);
+
+  if (user.twoStep.on) {
+    if (!code) return NextResponse.json({ needsCode: true });
+    const step = checkCode(user.twoStep.secret, code, user.twoStep.lastStep);
+    const print = fingerprint(code);
+    if (step) user.twoStep.lastStep = step;
+    else if (user.twoStep.backup.includes(print)) user.twoStep.backup = user.twoStep.backup.filter((b) => b !== print);
+    else return fail('This code is not right. Take the newest one from your app.', 401);
   }
-
-  try {
-    const { email, password } = await req.json();
-    if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
-      return NextResponse.json({ error: 'Email and password are required' }, { status: 400 });
-    }
-
-    await connectDB();
-    const user = await User.findOne({ email: email.toLowerCase() });
-    if (!user || !(await verifyPassword(password, user.password))) {
-      return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
-    }
-
-    const token = signToken({ userId: user._id.toString(), email: user.email });
-    const response = NextResponse.json({
-      message: 'Login successful',
-      user: { id: user._id, name: user.name, email: user.email },
-    });
-
-    response.cookies.set('auth_token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 24 * 7,
-      path: '/',
-    });
-    response.headers.set('X-RateLimit-Remaining', String(remaining));
-    return response;
-  } catch (error) {
-    console.error('Login error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
+  user.signIns = [{ at: new Date(), device: deviceOf(req.headers.get('user-agent') ?? '') }, ...user.signIns].slice(0, 10);
+  await user.save();
+  return startSession(NextResponse.json({ ok: true }), user);
 }

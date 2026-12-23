@@ -1,41 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser, hashPassword, verifyPassword } from '@/lib/auth';
-import { connectDB } from '@/lib/mongodb';
+import { z } from 'zod';
+import { getAuthUser, startSession } from '@/lib/auth';
+import { fail } from '@/lib/contracts';
+import { checkPassword, hashPassword, weakness } from '@/lib/passwords';
+import { rateLimit } from '@/lib/rateLimit';
 import User from '@/models/User';
 
+const Body = z.union([z.object({ name: z.string().trim().min(1).max(60) }), z.object({ currentPassword: z.string().max(200), newPassword: z.string().max(200) })]);
+
 export async function PATCH(req: NextRequest) {
-  try {
-    const payload = await getAuthUser();
-    if (!payload) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const auth = await getAuthUser();
+  if (!auth) return fail('Please sign in again.', 401);
+  const body = Body.safeParse(await req.json().catch(() => null));
+  if (!body.success) return fail('That change is not valid.', 400);
+  const user = await User.findById(auth.userId);
+  if (!user) return fail('Please sign in again.', 401);
 
-    const { name, currentPassword, newPassword } = await req.json();
-
-    await connectDB();
-    const user = await User.findById(payload.userId);
-    if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
-
-    if (name && name.trim()) {
-      user.name = name.trim();
-    }
-
-    if (newPassword) {
-      if (!currentPassword) {
-        return NextResponse.json({ error: 'Current password is required to set a new one' }, { status: 400 });
-      }
-      const valid = await verifyPassword(currentPassword, user.password);
-      if (!valid) {
-        return NextResponse.json({ error: 'Current password is incorrect' }, { status: 401 });
-      }
-      if (newPassword.length < 8) {
-        return NextResponse.json({ error: 'New password must be at least 8 characters' }, { status: 400 });
-      }
-      user.password = await hashPassword(newPassword);
-    }
-
+  if ('name' in body.data) {
+    user.name = body.data.name;
     await user.save();
-    return NextResponse.json({ message: 'Profile updated', user: { id: user._id, name: user.name, email: user.email } });
-  } catch (error) {
-    console.error('Profile update error:', error);
-    return NextResponse.json({ error: 'Failed to update profile' }, { status: 500 });
+    return NextResponse.json({ saved: true });
   }
+  if (!(await rateLimit(`password:${auth.userId}`, 5, 15 * 60_000)).allowed) return fail('Too many attempts. Wait 15 minutes.', 429);
+  if (!(await checkPassword(body.data.currentPassword, user.password))) return fail('Your current password is not correct.', 403);
+  const weak = weakness(body.data.newPassword, user.email, user.name);
+  if (weak) return fail(weak, 400);
+  user.password = await hashPassword(body.data.newPassword);
+  user.session = (user.session ?? 0) + 1; // signs out every other device
+  await user.save();
+  return startSession(NextResponse.json({ saved: true }), user);
 }

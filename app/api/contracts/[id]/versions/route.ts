@@ -10,8 +10,8 @@ const MAX_VERSIONS = 12;
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const contract = await ownContract((await params).id);
   if (contract instanceof NextResponse) return contract;
-  if (!rateLimit(`upload:${contract.userId}`, 20, 60 * 60_000).allowed) return fail('You can add 20 files an hour. Try again later.', 429);
-  const upload = await readUpload((await req.formData()).get('file'));
+  if (!(await rateLimit(`upload:${contract.userId}`, 20, 60 * 60_000)).allowed) return fail('You can add 20 files an hour. Try again later.', 429);
+  const upload = await readUpload((await req.formData().catch(() => new FormData())).get('file'));
   if (upload instanceof NextResponse) return upload;
   if (upload.text === contract.extractedText) return fail('This is the same text as the current version.', 409);
 

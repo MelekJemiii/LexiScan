@@ -1,3 +1,6 @@
+import { readClauses, type Hit, type ModelClause } from './clause-model';
+import { isFrench } from './language';
+
 export type Severity = 'high' | 'medium' | 'low';
 
 /** A clause worth a second look. `start`/`end` are positions in the contract's text. */
@@ -36,7 +39,8 @@ export interface Analysis {
   facts: Facts;
 }
 
-interface Rule extends Pick<Finding, 'id' | 'title' | 'severity' | 'why' | 'ask'> {
+type Advice = Pick<Finding, 'id' | 'title' | 'severity' | 'why' | 'ask'>;
+interface Rule extends Advice {
   pattern: RegExp;
 }
 
@@ -57,13 +61,33 @@ const RULES: Rule[] = [
   { id: 'exclusive', title: 'Exclusivity', severity: 'medium', pattern: word('exclusiv(?:e|ely|ity)|exclusivité|à titre exclusif'), why: 'You may not be allowed to work with anyone else on this.', ask: 'Limit it to a product, an area or a short period.' },
   { id: 'arbitration', title: 'Disputes stay out of court', severity: 'medium', pattern: word('arbitrat(?:e|ion|or)|arbitrage|clause compromissoire'), why: 'You give up the right to go to a normal court, and arbitration can be expensive.', ask: 'Ask who pays, where it happens, and for mediation first.' },
   { id: 'waiver', title: 'You give up a right', severity: 'medium', pattern: word('waive[rs]?|renonc(?:e|er|iation)(?: à (?:tout|tous|son|ses))?'), why: 'You agree in advance not to use a right that you have.', ask: 'Name the exact right, or remove the clause.' },
-  { id: 'assignment', title: 'They can hand the contract to others', severity: 'medium', pattern: word('assign(?:able|ment)?(?: (?:this|the) (?:agreement|contract))|assignable|céder (?:le|ce|tout ou partie d\\w+) (?:présent )?contrat|cession du (?:présent )?contrat'), why: 'You could end up bound to a company you did not choose.', ask: 'Require your written consent first.' },
+  { id: 'assignment', title: 'Who can hand over the contract', severity: 'medium', pattern: word('assign(?:able|ment)?(?: (?:this|the) (?:agreement|contract))|assignable|céder (?:le|ce|tout ou partie d\\w+) (?:présent )?contrat|cession du (?:présent )?contrat'), why: 'You could end up bound to a company you did not choose.', ask: 'Require your written consent first.' },
   { id: 'termination', title: 'How it can end', severity: 'medium', pattern: word('terminat(?:e[sd]?|ion|ing)|résili(?:er|é|ation)|rupture (?:du|anticipée)'), why: 'Check that you can leave on the same terms as they can.', ask: 'Ask for the same notice on both sides, and payment for the work already done.' },
   { id: 'liability', title: 'Responsibility for damage', severity: 'medium', pattern: word('liabilit(?:y|ies)|liable|responsabilité'), why: 'This decides who pays when something goes wrong.', ask: 'Make sure that it is capped and works both ways.' },
   { id: 'confidentiality', title: 'Confidentiality', severity: 'low', pattern: word('confidential(?:ity)?|non.?disclosure|confidentialité|confidentiel\\w*|secret professionnel'), why: 'You must keep information secret. The length and exceptions matter.', ask: 'Add an end date, and keep the right to show the work in your portfolio.' },
   { id: 'law', title: 'Which law applies', severity: 'low', pattern: word('governing law|governed by the laws?|jurisdiction|droit applicable|loi applicable|tribunaux compétents|régi par (?:le droit|la loi)'), why: 'A dispute may have to be handled in another country.', ask: 'Ask for your own country, or a neutral one.' },
   { id: 'majeure', title: 'Events nobody controls', severity: 'low', pattern: word('force majeure|act of god'), why: 'It excuses both sides when something exceptional happens.', ask: 'Check that work already done is still paid.' },
 ];
+
+/** Kinds that only the trained model can find. */
+const LEARNED: Advice[] = [
+  { id: 'nosolicit', title: 'You cannot hire their people', severity: 'medium', why: 'You may not offer work to their staff, sometimes even if they apply to you.', ask: 'Limit it to 12 months and to people you met on this project, and allow public job ads.' },
+  { id: 'nosue', title: 'You promise not to go to court', severity: 'medium', why: 'You agree not to bring a claim or to contest their rights.', ask: 'Limit it to the exact claims you mean to give up.' },
+  { id: 'minimum', title: 'You must buy or deliver a minimum', severity: 'medium', why: 'You owe the minimum even if the need goes away.', ask: 'Ask for a lower minimum, or the right to reduce it with notice.' },
+  { id: 'after', title: 'Duties that go on after the end', severity: 'medium', why: 'Some work or promises continue once the contract is over.', ask: 'Set an end date for each one, and a price for any work.' },
+  { id: 'audit', title: 'They can check your books', severity: 'medium', why: 'They may look at your records or visit you.', ask: 'Ask for notice, once a year at most, at their own cost.' },
+  { id: 'insurance', title: 'You must be insured', severity: 'low', why: 'You need a policy with the cover it names. It costs money every year.', ask: 'Check the amount with your insurer before you sign.' },
+  { id: 'share', title: 'Part of the income is shared', severity: 'low', why: 'A share of the sales or profit goes to the other side.', ask: 'Define exactly which income counts, and when it is paid.' },
+];
+
+/** The model's name for each kind, and ours. */
+const FROM_MODEL: Partial<Record<ModelClause, string>> = {
+  uncapped: 'unlimited', noncompete: 'noncompete', exclusive: 'exclusive', renewal: 'renewal', ip: 'ip', assignment: 'assignment', convenience: 'termination', law: 'law', penalty: 'penalty', perpetual: 'irrevocable',
+  audit: 'audit', minimum: 'minimum', nosolicit: 'nosolicit', nosue: 'nosue', insurance: 'insurance', after: 'after', share: 'share',
+};
+/** Where the word search is as trustworthy as the model, it may add what the model missed. In a short contract it always may. */
+const TRUSTED = ['noncompete', 'renewal', 'assignment', 'law'];
+const SHORT = 12_000;
 
 const PROTECTIONS: (Omit<Protection, 'present'> & { pattern: RegExp })[] = [
   { id: 'payment', title: 'Payment deadline', pattern: word('(?:payable|paid|payment|due).{0,40}(?:within|days)|net \\d{2}|(?:payable|payé|paiement|règlement).{0,60}jours'), why: 'Without a date, nobody is late.', clause: 'Each invoice is payable within 30 days of its date.' },
@@ -89,29 +113,57 @@ function sentenceAt(text: string, index: number, length: number): [number, numbe
   return [start, Math.min(end, start + MAX_EXCERPT)];
 }
 
+/** Cuts a long sentence around the clause, so that the highlight stays readable. */
+function trim(text: string, { start, end }: Hit): [number, number] {
+  while (/\s/.test(text[start])) start++;
+  // The number of a clause belongs to the clause after it: "…within 45 days. 3. The Contractor…"
+  start -= /(?:^|\s)(\d{1,3}[.)]\s*)$/.exec(text.slice(Math.max(0, start - 7), start))?.[1].length ?? 0;
+  end = start + text.slice(start, end).replace(/\s+\d{1,3}[.)](?:\s\p{Lu}[\p{L} ’'-]{2,30}\.?)?\s*$/u, '').length;
+  return [start, Math.min(end, start + 600)];
+}
+
+export const KIND_COUNT = RULES.length + LEARNED.length;
+
 export function findClauses(text: string): Finding[] {
-  const findings: Finding[] = [];
-  for (const { pattern, ...rule } of RULES) {
-    const match = pattern.exec(text);
-    if (!match) continue;
-    const [start, end] = sentenceAt(text, match.index, match[0].length);
+  const found: { rule: Advice; at: [number, number] }[] = [];
+  const french = isFrench(text);
+  const read = french ? {} : readClauses(text);
+  const hits = new Map(Object.entries(read).flatMap(([k, hit]) => (FROM_MODEL[k as ModelClause] ? [[FROM_MODEL[k as ModelClause], hit] as const] : [])));
+  const learned = new Set(Object.values(FROM_MODEL));
+  for (const rule of [...RULES, ...LEARNED] as (Advice & Partial<Rule>)[]) {
+    const hit = hits.get(rule.id);
+    if (hit) {
+      found.push({ rule, at: trim(text, hit) });
+      continue;
+    }
+    if (!rule.pattern) continue;
+    if (learned.has(rule.id) && !french && text.length > SHORT && !TRUSTED.includes(rule.id)) continue;
+    const match = rule.pattern.exec(text);
+    if (match) found.push({ rule, at: sentenceAt(text, match.index, match[0].length) });
+  }
+
+  const findings = found.map(({ rule: { id, title, severity, why, ask }, at: [start, end] }): Finding => {
     const excerpt = text.slice(start, end).replace(/\s+/g, ' ').trim();
-    const mutual = /\b(each party|either party|both parties|mutual(ly)?)\b|chaque partie|(?:l.une ou l.autre|les deux|chacune) des parties|mutuel/i.test(excerpt);
-    findings.push({
-      ...rule,
-      severity: mutual ? 'low' : rule.severity,
-      why: mutual ? `${rule.why} Here it applies to both sides, which is fairer.` : rule.why,
+    const mutual = /\b(each party|either party|neither party|both parties|mutual(ly)?)\b|chaque partie|(?:l.une ou l.autre|les deux|chacune|aucune) des parties|mutuel/i.test(excerpt);
+    // A renewal that needs a decision is not a trap.
+    const chosen = id === 'renewal' && !/automatic|unless|tacit|auto.?renew|sauf|automatique/i.test(excerpt);
+    return {
+      id,
+      title: chosen ? 'How it can be renewed' : title,
+      severity: mutual || chosen ? 'low' : severity,
+      why: mutual ? `${why} Here it applies to both sides, which is fairer.` : chosen ? 'It goes on only if somebody decides so. Check who, and until when.' : why,
+      ask,
       start,
       end,
       excerpt,
-    });
-  }
+    };
+  });
   const order: Severity[] = ['high', 'medium', 'low'];
   return findings.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity) || a.start - b.start);
 }
 
 export const checkProtections = (text: string): Protection[] =>
-  PROTECTIONS.map(({ pattern, ...p }) => ({ ...p, present: pattern.test(text) }));
+  PROTECTIONS.map(({ pattern, ...p }) => ({ ...p, present: pattern.test(text) || (p.id === 'cap' && !isFrench(text) && Boolean(readClauses(text).cap)) }));
 
 const unique = (values: string[], max: number) => [...new Set(values.map((v) => v.replace(/\s+/g, ' ').trim()))].slice(0, max);
 

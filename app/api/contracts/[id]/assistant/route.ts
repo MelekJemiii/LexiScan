@@ -19,7 +19,7 @@ const Body = z.discriminatedUnion('task', [
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const contract = await ownContract((await params).id);
   if (contract instanceof NextResponse) return contract;
-  if (!rateLimit(`assistant:${contract.userId}`, 40, 60 * 60_000).allowed) return fail('You have reached the limit for this hour. Try again later.', 429);
+  if (!(await rateLimit(`assistant:${contract.userId}`, 40, 60 * 60_000)).allowed) return fail('You have reached the limit for this hour. Try again later.', 429);
 
   const body = Body.safeParse(await req.json().catch(() => null));
   if (!body.success) return fail('That request is not valid.', 400);

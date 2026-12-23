@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, message } from '@/lib/client';
+import Security from '../../components/Security';
 import { Shell } from '../../components/Nav';
 import { useToast } from '../../components/Toast';
 
@@ -35,11 +36,12 @@ export default function AccountPage() {
             <label className="field">Name, shown on your comments<input className="input" name="name" defaultValue={user.name} required maxLength={60} /></label>
             <button className="btn btn-dark">Save name</button>
           </form>
-          <form onSubmit={send('/api/auth/update', 'PATCH', () => toast('Password changed'))}>
+          <form onSubmit={send('/api/auth/update', 'PATCH', () => toast('Password changed. Your other devices are signed out.'))}>
             <label className="field">Current password<input className="input" name="currentPassword" type="password" autoComplete="current-password" required /></label>
             <label className="field">New password<input className="input" name="newPassword" type="password" autoComplete="new-password" minLength={8} required /></label>
             <button className="btn btn-dark">Change password</button>
           </form>
+          <Security />
           <form onSubmit={send('/api/auth/me', 'DELETE', () => location.assign('/'))}>
             <h2>Delete everything</h2>
             <p className="soft">This removes your account, your contracts, their versions and their comments.</p>

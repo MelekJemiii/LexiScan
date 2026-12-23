@@ -1,49 +1,32 @@
-import jwt from 'jsonwebtoken';
-import bcrypt from 'bcryptjs';
 import { cookies } from 'next/headers';
+import type { NextResponse } from 'next/server';
+import User, { type IUser } from '@/models/User';
+import { connectDB } from './mongodb';
+import { signToken, verifyToken, type JWTPayload } from './token';
 
-function jwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
-  if (!secret || secret.length < 32) {
-    throw new Error('JWT_SECRET must be set to at least 32 characters');
-  }
-  return secret;
-}
+const COOKIE = 'auth_token';
+const WEEK = 60 * 60 * 24 * 7;
 
-export interface JWTPayload {
-  userId: string;
-  email: string;
-}
-
-export async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, 12);
-}
-
-export async function verifyPassword(password: string, hashedPassword: string): Promise<boolean> {
-  return bcrypt.compare(password, hashedPassword);
-}
-
-export function signToken(payload: JWTPayload): string {
-  return jwt.sign(payload, jwtSecret(), { expiresIn: '7d' });
-}
-
-export function verifyToken(token: string): JWTPayload | null {
-  const secret = jwtSecret(); // outside the try: a missing secret is a setup error, not a bad token
-  try {
-    return jwt.verify(token, secret, { algorithms: ['HS256'] }) as JWTPayload;
-  } catch {
-    return null;
-  }
-}
-
+/** The signed-in person. Checks the account too, so that a closed session stops at once. */
 export async function getAuthUser(): Promise<JWTPayload | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get('auth_token')?.value;
-  if (!token) return null;
-  return verifyToken(token);
+  const token = (await cookies()).get(COOKIE)?.value;
+  const payload = token ? verifyToken(token) : null;
+  if (!payload) return null;
+  await connectDB();
+  const user = await User.findById(payload.userId).select('session').lean();
+  return user && (user.session ?? 0) === (payload.session ?? 0) ? payload : null;
 }
 
-export function extractTokenFromHeader(authHeader: string | null): string | null {
-  if (!authHeader?.startsWith('Bearer ')) return null;
-  return authHeader.slice(7);
+/** Signs the person in with a cookie that scripts on the page cannot read. */
+export function startSession(response: NextResponse, user: IUser): NextResponse {
+  const token = signToken({ userId: String(user._id), email: user.email, session: user.session ?? 0 }, WEEK);
+  response.cookies.set(COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: WEEK, path: '/' });
+  return response;
+}
+
+/** "Chrome on Windows", from the browser's own description. */
+export function deviceOf(agent: string): string {
+  const browser = /Edg\//.test(agent) ? 'Edge' : /OPR\//.test(agent) ? 'Opera' : /Firefox\//.test(agent) ? 'Firefox' : /Chrome\//.test(agent) ? 'Chrome' : /Safari\//.test(agent) ? 'Safari' : 'Unknown browser';
+  const system = /iPhone|iPad/.test(agent) ? 'iPhone or iPad' : /Android/.test(agent) ? 'Android' : /Windows/.test(agent) ? 'Windows' : /Mac OS X/.test(agent) ? 'Mac' : /Linux/.test(agent) ? 'Linux' : 'unknown system';
+  return `${browser} on ${system}`;
 }

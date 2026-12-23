@@ -13,7 +13,7 @@ const Body = z.object({ question: z.string().trim().min(3).max(400) });
 export async function POST(req: NextRequest) {
   const user = await getAuthUser();
   if (!user) return fail('Please sign in again.', 401);
-  if (!rateLimit(`ask:${user.userId}`, 40, 60 * 60_000).allowed) return fail('You have reached the limit for this hour. Try again later.', 429);
+  if (!(await rateLimit(`ask:${user.userId}`, 40, 60 * 60_000)).allowed) return fail('You have reached the limit for this hour. Try again later.', 429);
   const body = Body.safeParse(await req.json().catch(() => null));
   if (!body.success) return fail('Ask a question of 3 to 400 characters.', 400);
   await connectDB();

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser, verifyPassword } from '@/lib/auth';
+import { getAuthUser } from '@/lib/auth';
 import { fail } from '@/lib/contracts';
 import { connectDB } from '@/lib/mongodb';
+import { checkPassword } from '@/lib/passwords';
 import { rateLimit } from '@/lib/rateLimit';
 import Contract from '@/models/Contract';
 import User from '@/models/User';
@@ -18,11 +19,11 @@ export async function GET() {
 export async function DELETE(req: NextRequest) {
   const auth = await getAuthUser();
   if (!auth) return fail('Please sign in again.', 401);
-  if (!rateLimit(`delete:${auth.userId}`, 5, 15 * 60_000).allowed) return fail('Too many attempts. Wait 15 minutes.', 429);
+  if (!(await rateLimit(`delete:${auth.userId}`, 5, 15 * 60_000)).allowed) return fail('Too many attempts. Wait 15 minutes.', 429);
   const { password } = await req.json().catch(() => ({}));
   await connectDB();
   const user = await User.findById(auth.userId);
-  if (!user || typeof password !== 'string' || !(await verifyPassword(password, user.password))) return fail('This password is not correct.', 403);
+  if (!user || typeof password !== 'string' || !(await checkPassword(password, user.password))) return fail('This password is not correct.', 403);
   await Contract.deleteMany({ userId: user._id });
   await user.deleteOne();
   const res = NextResponse.json({ deleted: true });
