@@ -18,7 +18,7 @@ export interface Passage {
 /** Splits a contract into short passages, at sentences or blank lines. */
 export function passages(text: string): Omit<Passage, 'score'>[] {
   const out: Omit<Passage, 'score'>[] = [];
-  for (const m of text.matchAll(/[^\n.;]+(?:[.;](?!\s)[^\n.;]*|\n(?!\s*\n)[^\n.;]*)*[.;]?/g)) {
+  for (const m of text.matchAll(/[^\n.;]+(?:[.;](?!\s)[^\n.;]*|\n(?![^\S\n]{0,200}\n)[^\n.;]*)*[.;]?/g)) {
     const previous = out.at(-1);
     if (previous && previous.text.length < 60) previous.text = text.slice(previous.start, m.index + m[0].length);
     else if (m[0].trim()) out.push({ text: m[0], start: m.index });

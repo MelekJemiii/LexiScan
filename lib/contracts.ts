@@ -1,6 +1,7 @@
+import { createHash } from 'crypto';
 import { NextResponse } from 'next/server';
 import { isValidObjectId } from 'mongoose';
-import { analyze } from './analyzer';
+import { analyze, type Finding } from './analyzer';
 import { getAuthUser } from './auth';
 import { suggestDates } from './dates';
 import { isBomb, typeOf } from './files';
@@ -16,6 +17,9 @@ export async function ownContract(id: string): Promise<IContract | NextResponse>
   const contract = isValidObjectId(id) ? await Contract.findOne({ _id: id, userId: user.userId }) : null;
   return contract ?? fail('Contract not found', 404);
 }
+
+/** The fingerprint of a sharing link. The database holds only this in the clear, so a stolen copy opens no contract. */
+export const linkKey = (token: string) => createHash('sha256').update(token).digest('hex');
 
 export const SHARE_DAYS = 30;
 /** A link without an end date comes from an older version. It stays open until its owner closes it. */
@@ -43,8 +47,11 @@ export async function readUpload(file: FormDataEntryValue | null): Promise<{ fil
   return { file, type, text };
 }
 
+/** Where the clauses stand, in thousandths of the text, for the small drawing of the contract. It says nothing about their words. */
+const mapOf = (findings: Finding[], length: number) => findings.map((f) => `${f.severity[0]}${Math.round((f.start / length) * 1000)}-${Math.round((f.end / length) * 1000)}`).join(' ');
+
 /** What the lists need to know about a text, stored next to it. */
 export function digest(text: string) {
   const { score, findings, facts } = analyze(text);
-  return { extractedText: text, score, findingCount: findings.filter((f) => f.severity !== 'low').length, party: facts.parties[0] ?? '', dates: suggestDates(text) };
+  return { extractedText: text, score, findingCount: findings.filter((f) => f.severity !== 'low').length, party: facts.parties[0] ?? '', dates: suggestDates(text), map: mapOf(findings, text.length) };
 }

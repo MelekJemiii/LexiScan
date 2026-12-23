@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { analyze } from '@/lib/analyzer';
 import { addComment, NewComment } from '@/lib/comments';
-import { fail, isOpen } from '@/lib/contracts';
+import { fail, isOpen, linkKey } from '@/lib/contracts';
 import { connectDB } from '@/lib/mongodb';
 import { getClientIP, rateLimit } from '@/lib/rateLimit';
 import Contract from '@/models/Contract';
@@ -11,7 +11,8 @@ type Context = { params: Promise<{ token: string }> };
 async function shared(token: string) {
   if (!/^[\w-]{24}$/.test(token)) return null;
   await connectDB();
-  const contract = await Contract.findOne({ share: token });
+  // Links from an older version were stored as they are.
+  const contract = await Contract.findOne({ $or: [{ shareKey: linkKey(token) }, { share: token }] });
   return contract && isOpen(contract) ? contract : null;
 }
 const CLOSED = 'This link is closed. Ask the person who sent it for a new one.';

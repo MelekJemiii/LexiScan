@@ -1,3 +1,5 @@
+import { inflateRawSync } from 'node:zlib';
+
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const MAX_UNPACKED = 80 * 1024 * 1024;
 
@@ -12,10 +14,23 @@ export function typeOf(file: Buffer): string | null {
   return null;
 }
 
-/** A small Word file can unpack to gigabytes and take the server down. Its own index says how big it gets. */
-export function unpackedSize(zip: Buffer): number {
-  let total = 0;
-  for (let at = zip.indexOf('PK\x01\x02', 0, 'latin1'); at >= 0 && at + 46 <= zip.length; at = zip.indexOf('PK\x01\x02', at + 46, 'latin1')) total += zip.readUInt32LE(at + 24);
-  return total;
+/** Does this Word file unpack to more than `max` bytes? What the file says about its own size can be a lie, so this unpacks it, and stops at the limit. */
+export function tooBig(zip: Buffer, max = MAX_UNPACKED): boolean {
+  let left = max;
+  for (let at = zip.indexOf('PK\x01\x02', 0, 'latin1'); at >= 0 && at + 46 <= zip.length; at = zip.indexOf('PK\x01\x02', at + 46, 'latin1')) {
+    const packed = zip.readUInt32LE(at + 20);
+    const local = zip.readUInt32LE(at + 42);
+    if (local + 30 > zip.length) return true; // damaged on purpose, or by accident
+    const from = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+    if (zip.readUInt16LE(at + 10) === 0) left -= packed;
+    else
+      try {
+        left -= inflateRawSync(zip.subarray(from, from + packed), { maxOutputLength: Math.max(1, left) }).length;
+      } catch {
+        return true;
+      }
+    if (left <= 0) return true;
+  }
+  return false;
 }
-export const isBomb = (file: Buffer, type: string) => type === DOCX && unpackedSize(file) > MAX_UNPACKED;
+export const isBomb = (file: Buffer, type: string) => type === DOCX && tooBig(file);

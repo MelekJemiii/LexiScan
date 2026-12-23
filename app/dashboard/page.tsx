@@ -5,6 +5,7 @@ import { api, level, message, type Row } from '@/lib/client';
 import { daysUntil, showDate } from '@/lib/dates';
 import type { Stage } from '@/models/Contract';
 import { Shell } from '../components/Nav';
+import Scan from '../components/Scan';
 import { useToast } from '../components/Toast';
 import Upload from '../components/Upload';
 
@@ -35,10 +36,18 @@ export default function HomePage() {
       <div className="page-head">
         <div>
           <h1>Your contracts</h1>
-          {next && <p>Next date: {next.label.toLowerCase()} for {next.row.name}, {showDate(next.date)}. <Link href="/dashboard/dates">All dates</Link></p>}
+          {!!rows?.length && <p>{rows.filter((r) => r.stage !== 'signed' && r.count > 0).length} of {rows.length} still have something to check.</p>}
         </div>
       </div>
-      <Upload />
+      <div className="head-cards">
+        <Upload />
+        {next && (
+          <Link href="/dashboard/dates" className={`next next-${daysUntil(next.date) < 45 ? 'soon' : 'later'}`}>
+            <b>{daysUntil(next.date)}<small>{daysUntil(next.date) === 1 ? 'day' : 'days'}</small></b>
+            <span><strong>{next.label}</strong><br />{next.row.name}, {showDate(next.date)}</span>
+          </Link>
+        )}
+      </div>
       {error && <p className="error" role="alert">{error}</p>}
       {rows?.length === 0 && <p className="empty">Nothing here yet. Add a contract above, or <Link href="/templates">start from a template</Link>. Only you can see them.</p>}
       {!!rows?.length && (
@@ -50,8 +59,10 @@ export default function HomePage() {
                 <h2>{label} <span className="soft">{cards.length}</span></h2>
                 {cards.map((r) => (
                   <article key={r.id} className="card tile" draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', r.id)}>
-                    <Link href={`/dashboard/contracts/${r.id}`} draggable={false}>{r.name}</Link>
-                    {r.party && <span className="soft">{r.party}</span>}
+                    <div className="tile-top">
+                      <Scan map={r.map ?? ''} />
+                      <div><Link href={`/dashboard/contracts/${r.id}`} draggable={false}>{r.name}</Link>{r.party && <><br /><span className="soft">{r.party}</span></>}</div>
+                    </div>
                     <span className="row">
                       <span className={`pill pill-${level(r)}`}>{r.count ? `${r.count} to check` : 'Nothing to check'}</span>
                       {r.version > 1 && <span className="pill">Version {r.version}</span>}

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyToken } from '@/lib/token';
+import { SESSION_COOKIE, verifyToken } from '@/lib/token';
 import { contentPolicy, fromElsewhere } from '@/lib/headers';
 
 /** Runs before every page and route. Each route also checks the session itself. */
@@ -8,7 +8,7 @@ export function proxy(req: NextRequest) {
   if (pathname.startsWith('/api/')) {
     return fromElsewhere(req) ? NextResponse.json({ error: 'This request came from another site.' }, { status: 403 }) : NextResponse.next();
   }
-  const token = req.cookies.get('auth_token')?.value;
+  const token = req.cookies.get(SESSION_COOKIE)?.value;
   if (pathname.startsWith('/dashboard') && !(token && verifyToken(token))) return NextResponse.redirect(new URL('/login', req.url));
 
   const policy = contentPolicy(crypto.randomUUID().replaceAll('-', ''));

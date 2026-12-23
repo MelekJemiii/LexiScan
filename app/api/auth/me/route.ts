@@ -6,6 +6,7 @@ import { checkPassword } from '@/lib/passwords';
 import { rateLimit } from '@/lib/rateLimit';
 import Contract from '@/models/Contract';
 import User from '@/models/User';
+import { DEVICE_COOKIE, SESSION_COOKIE } from '@/lib/token';
 
 export async function GET() {
   const auth = await getAuthUser();
@@ -27,6 +28,6 @@ export async function DELETE(req: NextRequest) {
   await Contract.deleteMany({ userId: user._id });
   await user.deleteOne();
   const res = NextResponse.json({ deleted: true });
-  res.cookies.delete('auth_token');
+  for (const name of [SESSION_COOKIE, DEVICE_COOKIE]) res.cookies.set(name, '', { path: '/', maxAge: 0, httpOnly: true, secure: process.env.NODE_ENV === 'production' });
   return res;
 }

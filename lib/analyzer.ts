@@ -47,6 +47,7 @@ interface Rule extends Advice {
 // `\b` ignores accents, so French words need these edges.
 const word = (source: string) => new RegExp(`(?<!\\p{L})(?:${source})(?!\\p{L})`, 'iu');
 
+// Every repeat has a maximum: otherwise a file full of digits keeps the server busy for minutes.
 // English and French. Never add the `g` flag: exec() then keeps its position between calls, and
 // every second analysis on the same server misses clauses.
 const RULES: Rule[] = [
@@ -77,13 +78,16 @@ const LEARNED: Advice[] = [
   { id: 'after', title: 'Duties that go on after the end', severity: 'medium', why: 'Some work or promises continue once the contract is over.', ask: 'Set an end date for each one, and a price for any work.' },
   { id: 'audit', title: 'They can check your books', severity: 'medium', why: 'They may look at your records or visit you.', ask: 'Ask for notice, once a year at most, at their own cost.' },
   { id: 'insurance', title: 'You must be insured', severity: 'low', why: 'You need a policy with the cover it names. It costs money every year.', ask: 'Check the amount with your insurer before you sign.' },
+  { id: 'control', title: 'If a company is sold', severity: 'medium', why: 'The contract can end or change when one side gets a new owner.', ask: 'Ask for notice, and to keep the contract on the same terms.' },
+  { id: 'firstright', title: 'They get the first offer', severity: 'medium', why: 'Before you sell or sign with someone else, you must offer it to them. It can slow you down or lower your price.', ask: 'Give them a short time to answer, such as 15 days, and end the right with the contract.' },
+  { id: 'warranty', title: 'How long you guarantee it', severity: 'medium', why: 'You repair or replace the work for free during this time.', ask: 'Set a clear end, such as 90 days, and leave out changes made by others.' },
   { id: 'share', title: 'Part of the income is shared', severity: 'low', why: 'A share of the sales or profit goes to the other side.', ask: 'Define exactly which income counts, and when it is paid.' },
 ];
 
 /** The model's name for each kind, and ours. */
 const FROM_MODEL: Partial<Record<ModelClause, string>> = {
   uncapped: 'unlimited', noncompete: 'noncompete', exclusive: 'exclusive', renewal: 'renewal', ip: 'ip', assignment: 'assignment', convenience: 'termination', law: 'law', penalty: 'penalty', perpetual: 'irrevocable',
-  audit: 'audit', minimum: 'minimum', nosolicit: 'nosolicit', nosue: 'nosue', insurance: 'insurance', after: 'after', share: 'share',
+  audit: 'audit', minimum: 'minimum', nosolicit: 'nosolicit', nosue: 'nosue', insurance: 'insurance', after: 'after', share: 'share', control: 'control', firstright: 'firstright', warranty: 'warranty',
 };
 /** Where the word search is as trustworthy as the model, it may add what the model missed. In a short contract it always may. */
 const TRUSTED = ['noncompete', 'renewal', 'assignment', 'law'];
@@ -93,7 +97,7 @@ const PROTECTIONS: (Omit<Protection, 'present'> & { pattern: RegExp })[] = [
   { id: 'payment', title: 'Payment deadline', pattern: word('(?:payable|paid|payment|due).{0,40}(?:within|days)|net \\d{2}|(?:payable|payé|paiement|règlement).{0,60}jours'), why: 'Without a date, nobody is late.', clause: 'Each invoice is payable within 30 days of its date.' },
   { id: 'late', title: 'Late payment interest', pattern: word('late (?:payment|fee)s?|interest.{0,40}(?:overdue|late)|(?:pénalités|intérêts) de retard|retard de paiement'), why: 'It gives the client a reason to pay on time.', clause: 'Late amounts carry interest at the highest rate allowed by law, plus recovery costs.' },
   { id: 'cap', title: 'Limit on liability', pattern: word('(?:liability|responsabilité).{0,120}(?:limited to|not exceed|capped|maximum|limitée? à|plafonn\\w+|ne (?:pourra|saurait|peut) (?:pas )?(?:excéder|dépasser))'), why: 'It protects you from owing more than you earned.', clause: 'Each party\'s total liability is limited to the fees paid in the 12 months before the event.' },
-  { id: 'notice', title: 'Notice before ending', pattern: word('\\d+ (?:calendar |business |working )?(?:days|months?).{0,20}notice|notice of.{0,20}\\d+|préavis'), why: 'It gives you time to find other work.', clause: 'Either party may end this agreement with 30 days\' written notice. Work done until then is paid.' },
+  { id: 'notice', title: 'Notice before ending', pattern: word('(?<!\\d)\\d{1,4} (?:calendar |business |working )?(?:days|months?).{0,20}notice|notice of.{0,20}\\d{1,4}|préavis'), why: 'It gives you time to find other work.', clause: 'Either party may end this agreement with 30 days\' written notice. Work done until then is paid.' },
   { id: 'scope', title: 'What you deliver', pattern: word('scope of (?:work|services?)|deliverables?|statement of work|services? described|project order|livrables?|cahier des charges|objet du contrat|périmètre'), why: 'It stops the work from growing for the same price.', clause: 'The services are those listed in Appendix 1. Anything else is quoted separately.' },
   { id: 'data', title: 'Personal data', pattern: word('gdpr|data protection|personal data|rgpd|données (?:à caractère )?personnel\\w*'), why: 'Needed if you handle information about people.', clause: 'Each party processes personal data only for this agreement and in line with data protection law.' },
 ];
@@ -173,7 +177,7 @@ export function findFacts(text: string): Facts {
   const month = 'January|February|March|April|May|June|July|August|September|October|November|December|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre';
   return {
     parties: between ? unique([between[1], between[2]], 2) : [],
-    amounts: unique([...flat.matchAll(/(?:[$€£]\s?\d[\d.,\s]*\d|\d[\d.,\s]*\s?(?:€|EUR|USD|GBP|TND|DT|dollars|euros|dinars)(?!\p{L})(?:\s(?:per|par|\/)\s?\p{L}+)?)/giu)].map((m) => m[0]), 5),
+    amounts: unique([...flat.matchAll(/(?:[$€£]\s?\d[\d.,\s]{0,18}\d|(?<!\d)\d[\d.,\s]{0,18}\s?(?:€|EUR|USD|GBP|TND|DT|dollars|euros|dinars)(?!\p{L})(?:\s(?:per|par|\/)\s?\p{L}+)?)/giu)].map((m) => m[0]), 5),
     dates: unique([...flat.matchAll(new RegExp(`\\b(?:\\d{1,2}(?:er|st|nd|rd|th)?\\s(?:${month})\\s\\d{4}|(?:${month})\\s\\d{1,2},?\\s\\d{4}|\\d{1,2}[/.]\\d{1,2}[/.]\\d{4}|\\d{4}-\\d{2}-\\d{2})`, 'gi'))].map((m) => m[0]), 5),
     periods: unique([...flat.matchAll(/\b(?:\d+|one|two|three|six|twelve|twenty.four|un|deux|trois|douze)\s(?:calendar |business )?(?:days?|weeks?|months?|years?|jours?|semaines?|mois|ans?|années?)(?!\p{L})(?:\s(?:notice|de préavis))?/giu)].map((m) => m[0]), 6),
   };

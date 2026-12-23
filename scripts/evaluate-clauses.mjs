@@ -24,6 +24,7 @@ const NAMES = {
   law: 'Governing Law', assignment: 'Anti-Assignment', cap: 'Cap On Liability', irrevocable: 'Irrevocable Or Perpetual License', audit: 'Audit Rights', renewal: 'Renewal Term', insurance: 'Insurance',
   nosolicit: 'No-Solicit Of Employees', nosue: 'Covenant Not To Sue', termination: 'Termination For Convenience', ip: 'Ip Ownership Assignment', share: 'Revenue/Profit Sharing', minimum: 'Minimum Commitment',
   exclusive: 'Exclusivity', unlimited: 'Uncapped Liability', noncompete: 'Non-Compete', after: 'Post-Termination Services', penalty: 'Liquidated Damages',
+  control: 'Change Of Control', firstright: 'Rofr/Rofo/Rofn', warranty: 'Warranty Duration',
 }
 const sums = Object.fromEntries(Object.keys(NAMES).map((id) => [id, { right: 0, extra: 0, missed: 0, place: 0 }]))
 const started = Date.now()
@@ -45,11 +46,20 @@ for (const n of test) {
 const percent = (a, b) => `${Math.round((100 * a) / (b || 1))}%`.padStart(5)
 console.log(`${test.length} contracts, ${Math.round((Date.now() - started) / test.length)} ms each\n${'clause'.padEnd(13)}found  right when it says so  F1`)
 let mean = 0
+// The first version of the model knew 18 kinds. Their total stays comparable over time.
+const NEW = ['control', 'firstright', 'warranty']
+const first = { right: 0, extra: 0, missed: 0, place: 0, f1: 0 }
 const all = { right: 0, extra: 0, missed: 0, place: 0 }
 for (const [id, s] of Object.entries(sums)) {
   const f1 = (2 * s.right) / (2 * s.right + s.extra + s.missed)
   mean += f1 / Object.keys(sums).length
   for (const k in all) if (!(k === 'place' && id === 'cap')) all[k] += s[k]
+  if (!NEW.includes(id)) {
+    for (const k of ['right', 'extra', 'missed']) first[k] += s[k]
+    if (id !== 'cap') first.place += s.place
+    first.f1 += f1 / 18
+  }
   console.log(`${id.padEnd(13)}${percent(s.right, s.right + s.missed)} ${percent(s.right, s.right + s.extra)}  ${f1.toFixed(2)}`)
 }
 console.log(`all          ${percent(all.right, all.right + all.missed)} ${percent(all.right, all.right + all.extra)}  mean F1 ${mean.toFixed(2)}, right sentence ${percent(all.place, all.right - sums.cap.right)}`)
+console.log(`first 18     ${percent(first.right, first.right + first.missed)} ${percent(first.right, first.right + first.extra)}  mean F1 ${first.f1.toFixed(2)}, right sentence ${percent(first.place, first.right - sums.cap.right)}`)

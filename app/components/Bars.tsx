@@ -1,8 +1,8 @@
 /** Measured on 150 contracts from CUAD that were not used for training: npm run evaluate. */
 const RESULTS = [
-  ['Clauses it finds', 47, 86],
-  ['Right when it says there is one', 55, 79],
-  ['It points at the right sentence', 39, 85],
+  ['Clauses it finds', 47, 88],
+  ['Right when it says there is one', 55, 80],
+  ['It points at the right sentence', 39, 87],
 ] as const;
 
 export default function Bars() {

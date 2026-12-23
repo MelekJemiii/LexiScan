@@ -35,8 +35,8 @@ export default function RulesPage() {
     <Shell>
       <div className="page-head"><div><h1>Your rules, checked every time</h1><p>Turn on what matters to you. Every contract is checked against these rules, the old ones too.</p></div></div>
       {error && <p className="error" role="alert">{error}</p>}
-      {data?.rules.map((r) => (
-        <label key={r.id} className="switch">
+      <div className="rules">{data?.rules.map((r) => (
+        <label key={r.id} className="switch" data-state={!r.on ? 'off' : r.broken.length ? 'broken' : 'kept'}>
           <span>
             <strong>{r.title}</strong><br />
             <span className="soft">
@@ -45,7 +45,7 @@ export default function RulesPage() {
           </span>
           <input type="checkbox" role="switch" checked={r.on} onChange={() => toggle(r.id)} />
         </label>
-      ))}
+      ))}</div>
     </Shell>
   );
 }

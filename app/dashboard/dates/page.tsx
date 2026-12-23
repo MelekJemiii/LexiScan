@@ -6,6 +6,7 @@ import { daysUntil, toIcs, type ContractDate } from '@/lib/dates';
 import { save } from '@/lib/word';
 import Icon from '../../components/Icon';
 import { Shell } from '../../components/Nav';
+import Year from '../../components/Year';
 import { useToast } from '../../components/Toast';
 
 const left = (n: number) => (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n < 0 ? 'Past' : n < 61 ? `${n} days` : `${Math.round(n / 30.4)} months`);
@@ -45,10 +46,12 @@ export default function DatesPage() {
         </button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
+      <Year dates={all} />
       <div className="row" style={{ marginBottom: 16 }}>
         <button className={`btn ${past ? '' : 'btn-dark'}`} aria-pressed={!past} onClick={() => setPast(false)}>Coming up</button>
         <button className={`btn ${past ? 'btn-dark' : ''}`} aria-pressed={past} onClick={() => setPast(true)}>Past</button>
       </div>
+      <div className="dates-split">
       <div className="dates">
         {rows && !shown.length && <p className="empty">{past ? 'No past dates.' : 'No date is coming up. Dates appear here when LexiScan finds them in a contract, or when you add one.'}</p>}
         {shown.map((d) => (
@@ -61,7 +64,7 @@ export default function DatesPage() {
         ))}
       </div>
       {!!rows?.length && (
-        <form className="card pane" style={{ maxWidth: 760, marginTop: 30, padding: 24 }} onSubmit={add}>
+        <form className="card pane" style={{ padding: 24 }} onSubmit={add}>
           <h2>Add a date yourself</h2>
           <label className="field">Contract<select className="input" name="contract" required>{rows.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
           <label className="field">What happens<input className="input" name="label" required maxLength={80} placeholder="Last day to stop it" /></label>
@@ -69,6 +72,7 @@ export default function DatesPage() {
           <button className="btn btn-dark" style={{ justifySelf: 'start' }}>Add</button>
         </form>
       )}
+      </div>
     </Shell>
   );
 }

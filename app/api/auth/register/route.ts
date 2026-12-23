@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { deviceOf, startSession } from '@/lib/auth';
 import { fail } from '@/lib/contracts';
 import { connectDB } from '@/lib/mongodb';
-import { hashPassword, weakness } from '@/lib/passwords';
+import { hashPassword, refusal } from '@/lib/passwords';
 import { getClientIP, rateLimit } from '@/lib/rateLimit';
 import User from '@/models/User';
 
@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   const body = Body.safeParse(await req.json().catch(() => null));
   if (!body.success) return fail(body.error.issues[0].message, 400);
   const { name, email, password } = body.data;
-  const weak = weakness(password, email, name);
+  const weak = await refusal(password, email, name);
   if (weak) return fail(weak, 400);
 
   await connectDB();

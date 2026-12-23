@@ -2,15 +2,18 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'crypto'
 
 // Texts are encrypted before they reach the database (AES-256-GCM), so that a stolen copy of the database cannot be read.
 const MARK = 'enc1:';
-let cached: { secret: string; key: Buffer } | undefined;
+const keys = new Map<string, Buffer>();
 
-function key(): Buffer | null {
-  const secret = process.env.ENCRYPTION_KEY;
+function keyFrom(secret: string | undefined): Buffer | null {
   if (!secret) return null;
   if (secret.length < 32) throw new Error('ENCRYPTION_KEY must have at least 32 characters');
-  if (cached?.secret !== secret) cached = { secret, key: Buffer.from(hkdfSync('sha256', secret, 'lexiscan', 'contract texts', 32)) };
-  return cached.key;
+  let key = keys.get(secret);
+  if (!key) keys.set(secret, (key = Buffer.from(hkdfSync('sha256', secret, 'lexiscan', 'contract texts', 32))));
+  return key;
 }
+const key = () => keyFrom(process.env.ENCRYPTION_KEY);
+/** Set this to the old key when you change ENCRYPTION_KEY: old texts stay readable, and get the new key when they are saved again. */
+const oldKey = () => keyFrom(process.env.ENCRYPTION_KEY_OLD);
 export const encrypts = () => key() !== null;
 
 export function seal(text: string): string {
@@ -43,5 +46,10 @@ export function unseal(text: string): string {
   if (typeof text !== 'string' || !text.startsWith(MARK)) return text;
   const k = key();
   if (!k) throw new Error('This text is encrypted. Set ENCRYPTION_KEY to the key it was saved with.');
-  return read(text, k) ?? text;
+  const old = oldKey();
+  return read(text, k) ?? (old && read(text, old)) ?? text;
 }
+
+const each = (list: Iterable<[string, string]>, change: (text: string) => string) => Object.fromEntries([...list].map(([k, v]) => [k, change(v)]));
+export const sealAll = (texts: Record<string, string>) => each(Object.entries(texts), seal);
+export const unsealAll = (texts?: Map<string, string>) => each(texts ?? [], unseal);

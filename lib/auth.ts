@@ -2,14 +2,13 @@ import { cookies } from 'next/headers';
 import type { NextResponse } from 'next/server';
 import User, { type IUser } from '@/models/User';
 import { connectDB } from './mongodb';
-import { signToken, verifyToken, type JWTPayload } from './token';
+import { DEVICE_COOKIE, SESSION_COOKIE, signDevice, signToken, verifyToken, type JWTPayload } from './token';
 
-const COOKIE = 'auth_token';
 const WEEK = 60 * 60 * 24 * 7;
 
 /** The signed-in person. Checks the account too, so that a closed session stops at once. */
 export async function getAuthUser(): Promise<JWTPayload | null> {
-  const token = (await cookies()).get(COOKIE)?.value;
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const payload = token ? verifyToken(token) : null;
   if (!payload) return null;
   await connectDB();
@@ -20,7 +19,9 @@ export async function getAuthUser(): Promise<JWTPayload | null> {
 /** Signs the person in with a cookie that scripts on the page cannot read. */
 export function startSession(response: NextResponse, user: IUser): NextResponse {
   const token = signToken({ userId: String(user._id), email: user.email, session: user.session ?? 0 }, WEEK);
-  response.cookies.set(COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: WEEK, path: '/' });
+  const rules = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/' };
+  response.cookies.set(SESSION_COOKIE, token, { ...rules, maxAge: WEEK });
+  response.cookies.set(DEVICE_COOKIE, signDevice(user.email), { ...rules, maxAge: 180 * 86_400 });
   return response;
 }
 

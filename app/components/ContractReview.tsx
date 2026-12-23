@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Analysis, Finding, Severity } from '@/lib/analyzer';
 import type { Answer, Email, Rewrite, Strength } from '@/lib/assistant';
 import { diffWords } from '@/lib/diff';
@@ -75,6 +75,7 @@ export function Paper({ text, findings, active, accepted = {}, comments = [], on
             id={start === finding.start ? `mark-${finding.id}` : undefined}
             className={`mark mark-${finding.severity}`}
             data-active={active === finding.id}
+            style={{ '--i': findings.length > 14 ? 0 : [...findings].sort((a, b) => a.start - b.start).indexOf(finding) } as CSSProperties}
             data-accepted={Boolean(wording)}
             role="button"
             tabIndex={0}
@@ -88,6 +89,15 @@ export function Paper({ text, findings, active, accepted = {}, comments = [], on
           </mark>
         );
       })}
+    </div>
+  );
+}
+
+/** The whole contract as one line, with a mark for every clause. */
+function Rail({ length, findings, active, onPick }: { length: number; findings: Finding[]; active: string | null; onPick: (id: string) => void }) {
+  return (
+    <div className="rail" aria-hidden="true">
+      <div>{findings.map((f) => <button key={f.id} tabIndex={-1} title={f.title} className={`dot dot-${f.severity}`} data-active={f.id === active} style={{ top: `${(f.start / length) * 100}%` }} onClick={() => onPick(f.id)} />)}</div>
     </div>
   );
 }
@@ -116,6 +126,11 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 const RISK = { High: 'high', Medium: 'medium', Low: 'low' } as const;
+/** "shall deliver the work" reads better as "Deliver the work" under the name of who has to do it. */
+const plainDuty = (text: string) => {
+  const plain = text.replace(/^(?:shall|must|will|agrees? to|undertakes? to) (?!not )/i, '');
+  return plain[0].toUpperCase() + plain.slice(1);
+};
 const KIND = { changed: 'Changed', added: 'New', removed: 'Removed' };
 
 export default function ContractReview({ name, text, analysis, actions, side, tools, rewrites: savedRewrites = [], accepted: savedAccepted = {}, comments: savedComments = [], changes, broken = [] }: Props) {
@@ -236,7 +251,10 @@ export default function ContractReview({ name, text, analysis, actions, side, to
               ))}
             </div>
           ) : (
+            <>
+            {!quote && findings.length > 0 && <Rail length={text.length} findings={findings} active={active} onPick={(id) => pick(id, true)} />}
             <Paper text={text} findings={quote ? [quote] : findings} active={quote ? 'quote' : active} accepted={quote ? {} : accepted} comments={comments} onPick={pick} />
+            </>
           )}
         </section>
 
@@ -333,7 +351,7 @@ export default function ContractReview({ name, text, analysis, actions, side, to
                 {sides.map(([who, list]) => (
                   <section key={who} className="duties">
                     <h3>{who} <span className="pill">{list.length}</span></h3>
-                    <ul>{list.map((d, i) => <li key={i}><button onClick={() => showQuote(d.text.replace(/…$/, ''))} title="Show in the contract">{d.text}</button>{d.deadline && <span className="pill pill-medium">{d.deadline}</span>}</li>)}</ul>
+                    <ul>{list.map((d, i) => <li key={i}><button onClick={() => showQuote(d.text.replace(/…$/, ''))} title="Show in the contract">{plainDuty(d.text)}</button>{d.deadline && <span className="pill pill-medium">{d.deadline}</span>}</li>)}</ul>
                   </section>
                 ))}
               </div>

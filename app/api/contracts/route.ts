@@ -12,10 +12,10 @@ export async function GET() {
   const user = await getAuthUser();
   if (!user) return fail('Please sign in again.', 401);
   await connectDB();
-  const contracts = await Contract.find({ userId: user.userId }).select('fileName score findingCount stage party dates share shareUntil createdAt updatedAt versions.at comments.guest').sort({ updatedAt: -1 }).limit(200);
+  const contracts = await Contract.find({ userId: user.userId }).select('fileName score findingCount map stage party dates share shareUntil createdAt updatedAt versions.at comments.guest').sort({ updatedAt: -1 }).limit(200);
   return NextResponse.json({
     contracts: contracts.map((c) => ({
-      id: c.id, name: c.fileName, score: c.score, count: c.findingCount, stage: c.stage, party: c.party, dates: c.dates, shared: isOpen(c),
+      id: c.id, name: c.fileName, score: c.score, count: c.findingCount, map: c.map, stage: c.stage, party: c.party, dates: c.dates, shared: isOpen(c),
       version: c.versions.length + 1, comments: c.comments.length, createdAt: c.createdAt, updatedAt: c.updatedAt,
     })),
   });

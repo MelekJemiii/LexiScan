@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAuthUser, startSession } from '@/lib/auth';
 import { fail } from '@/lib/contracts';
-import { checkPassword, hashPassword, weakness } from '@/lib/passwords';
+import { checkPassword, hashPassword, refusal } from '@/lib/passwords';
 import { rateLimit } from '@/lib/rateLimit';
 import User from '@/models/User';
 
@@ -23,7 +23,7 @@ export async function PATCH(req: NextRequest) {
   }
   if (!(await rateLimit(`password:${auth.userId}`, 5, 15 * 60_000)).allowed) return fail('Too many attempts. Wait 15 minutes.', 429);
   if (!(await checkPassword(body.data.currentPassword, user.password))) return fail('Your current password is not correct.', 403);
-  const weak = weakness(body.data.newPassword, user.email, user.name);
+  const weak = await refusal(body.data.newPassword, user.email, user.name);
   if (weak) return fail(weak, 400);
   user.password = await hashPassword(body.data.newPassword);
   user.session = (user.session ?? 0) + 1; // signs out every other device

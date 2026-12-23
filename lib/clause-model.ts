@@ -12,6 +12,7 @@ export interface Hit {
 }
 
 const TERMS = new Map(model.terms.map((t, i) => [t, i]));
+const RARE = model.rare;
 const CLAUSES = Object.entries(model.clauses).map(([id, c]) => ({ id: id as ModelClause, base: c.bias - c.limit, w: c.w as Record<string, number> }));
 
 /** Sentences, with their place in the text. Must cut like scripts/train-clauses.py does. */
@@ -58,10 +59,10 @@ export function readClauses(text: string): Partial<Record<ModelClause, Hit>> {
   for (const [start, end] of sentences(text)) {
     const x = features(text.slice(start, end));
     if (!x.length) continue;
-    const unit = 1 / Math.sqrt(x.length);
+    const unit = 1 / Math.sqrt(x.reduce((sum, i) => sum + RARE[i] ** 2, 0));
     for (const { id, base, w } of CLAUSES) {
       let sum = 0;
-      for (const i of x) sum += w[i] ?? 0;
+      for (const i of x) sum += (w[i] ?? 0) * RARE[i];
       const margin = base + sum * unit;
       if (margin > (best[id]?.margin ?? 0)) best[id] = { start, end, margin };
     }

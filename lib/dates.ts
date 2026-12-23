@@ -7,7 +7,7 @@ export interface ContractDate {
 
 const MONTHS = ['january|janvier', 'february|février', 'march|mars', 'april|avril', 'may|mai', 'june|juin', 'july|juillet', 'august|août', 'september|septembre', 'october|octobre', 'november|novembre', 'december|décembre'];
 const NUMBERS: Record<string, number> = { one: 1, un: 1, une: 1, two: 2, deux: 2, three: 3, trois: 3, six: 6, twelve: 12, douze: 12, thirty: 30, trente: 30, sixty: 60, soixante: 60, ninety: 90, 'quatre-vingt-dix': 90 };
-const COUNT = `\\d+|${Object.keys(NUMBERS).join('|')}`;
+const COUNT = `(?<!\\d)\\d{1,4}|${Object.keys(NUMBERS).join('|')}`;
 const number = (s: string) => Number(s) || NUMBERS[s.toLowerCase()] || 0;
 const month = MONTHS.join('|');
 const DATE = new RegExp(`(\\d{1,2})(?:er|st|nd|rd|th)?\\s(${month})\\s(\\d{4})|(${month})\\s(\\d{1,2}),?\\s(\\d{4})|(\\d{4})-(\\d{2})-(\\d{2})|(\\d{1,2})[/.](\\d{1,2})[/.](\\d{4})`, 'gi');
@@ -45,6 +45,7 @@ export function suggestDates(source: string): ContractDate[] {
   const add = (label: string, date: string | null) => date && !found.some((f) => f.date === date && f.label === label) && found.push({ id: `${label}-${date}`.toLowerCase().replace(/\W+/g, '-'), label, date });
 
   for (const m of text.matchAll(DATE)) {
+    if (found.length > 200) break; // a file made of dates only
     const date = m[1] ? day(+m[3], monthOf(m[2]), +m[1]) : m[4] ? day(+m[6], monthOf(m[4]), +m[5]) : m[7] ? day(+m[7], +m[8], +m[9]) : day(+m[12], +m[11], +m[10]);
     const before = text.slice(Math.max(0, m.index - 70), m.index).split(/[.;]\s/).at(-1)!;
     add(LABELS.find(([p]) => p.test(before))?.[1] ?? 'Date in the contract', date);

@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import bcrypt from 'bcryptjs';
 
 /** The passwords that attackers try first. Only those with 8 characters or more: shorter ones are refused anyway. */
@@ -15,6 +16,23 @@ export function weakness(password: string, email = '', name = ''): string | null
   if (own.some((s) => plain.includes(s) && plain.length - s.length < 6)) return 'Do not build your password from your name or e-mail.';
   return null;
 }
+
+/**
+ * Has this password been published in a data leak? Asks haveibeenpwned.com with the first 5 of the 40 characters of its fingerprint,
+ * and compares the rest here, so the service cannot know the password. If it does not answer, the password is accepted.
+ */
+export async function leaked(password: string): Promise<boolean> {
+  const print = createHash('sha1').update(password).digest('hex').toUpperCase();
+  try {
+    const res = await fetch(`${process.env.LEAK_CHECK_URL || 'https://api.pwnedpasswords.com/range/'}${print.slice(0, 5)}`, { headers: { 'Add-Padding': 'true' }, signal: AbortSignal.timeout(2500) });
+    return res.ok && (await res.text()).split(/\r?\n/).some((line) => line.startsWith(`${print.slice(5)}:`) && !line.endsWith(':0'));
+  } catch {
+    return false;
+  }
+}
+/** Both checks on a new password: what is wrong with it, or null. */
+export const refusal = async (password: string, email = '', name = ''): Promise<string | null> =>
+  weakness(password, email, name) ?? ((await leaked(password)) ? 'This password was published in a data leak. Choose another one.' : null);
 
 export const hashPassword = (password: string) => bcrypt.hash(password, 12);
 

@@ -5,6 +5,7 @@ import type { Across } from '@/lib/assistant';
 import { api, level, message, type Row } from '@/lib/client';
 import { daysUntil, showDate } from '@/lib/dates';
 import { Shell } from '../../components/Nav';
+import Scan from '../../components/Scan';
 import { useToast } from '../../components/Toast';
 
 const STAGE = { check: 'To check', negotiating: 'Negotiating', ready: 'Ready to sign', signed: 'Signed' };
@@ -67,7 +68,7 @@ export default function ContractsPage() {
               const next = r.dates.find((d) => daysUntil(d.date) >= 0);
               return (
                 <tr key={r.id}>
-                  <td><Link href={`/dashboard/contracts/${r.id}`}>{r.name}</Link></td>
+                  <td><span className="with-scan"><Scan map={r.map ?? ''} size={38} /><Link href={`/dashboard/contracts/${r.id}`}>{r.name}</Link></span></td>
                   <td>{r.party}</td>
                   <td><span className={`pill pill-${level(r)}`}>{r.count ? `${r.count} to check` : 'Fine'}</span></td>
                   <td>{next ? showDate(next.date) : 'None'}</td>

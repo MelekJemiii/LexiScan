@@ -2,7 +2,8 @@ import { randomBytes } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { analyze } from '@/lib/analyzer';
-import { fail, isOpen, ownContract, SHARE_DAYS } from '@/lib/contracts';
+import { sealAll, unsealAll } from '@/lib/crypt';
+import { fail, isOpen, linkKey, ownContract, SHARE_DAYS } from '@/lib/contracts';
 import { hasAi } from '@/lib/llm';
 import { brokenRules } from '@/lib/rules';
 import { compareVersions } from '@/lib/versions';
@@ -20,7 +21,7 @@ export async function GET(_req: NextRequest, { params }: Context) {
   const previous = contract.versions.at(-1);
   return NextResponse.json({
     contract: {
-      id: contract.id, fileName: contract.fileName, createdAt: contract.createdAt, text, rewrites: contract.rewrites, accepted: Object.fromEntries(contract.accepted ?? []),
+      id: contract.id, fileName: contract.fileName, createdAt: contract.createdAt, text, rewrites: contract.rewrites, accepted: unsealAll(contract.accepted),
       stage: contract.stage, dates: contract.dates, comments: contract.comments, share: isOpen(contract) ? contract.share : null, shareUntil: contract.shareUntil, opened: contract.opened, version: contract.versions.length + 1,
     },
     changes: previous ? compareVersions(previous.text, text) : null,
@@ -45,10 +46,11 @@ export async function PATCH(req: NextRequest, { params }: Context) {
   if (!body.success) return fail('That change is not valid.', 400);
   const { share, accepted, ...rest } = body.data;
   contract.set(rest);
-  if (accepted) contract.set('accepted', accepted);
+  if (accepted) contract.set('accepted', sealAll(accepted));
   // A new link each time: closing the old one really closes it.
   if (share !== undefined) {
     contract.share = share ? randomBytes(18).toString('base64url') : null;
+    contract.shareKey = contract.share && linkKey(contract.share);
     contract.shareUntil = share ? new Date(Date.now() + SHARE_DAYS * 86_400_000) : null;
     contract.set('opened', { count: 0, last: null });
   }

@@ -6,6 +6,7 @@ export interface Row {
   name: string;
   score: 'Low' | 'Medium' | 'High' | null;
   count: number;
+  map: string;
   stage: Stage;
   party: string;
   dates: ContractDate[];
