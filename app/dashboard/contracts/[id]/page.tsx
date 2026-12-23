@@ -10,6 +10,7 @@ interface AnalysisResult {
   risks: string[];
   score: 'Low' | 'Medium' | 'High';
   suggestions: string[];
+  evidence?: { risk: string; excerpt: string }[];
   analyzedAt: string;
 }
 
@@ -53,14 +54,14 @@ export default function ContractDetailPage() {
     }
   }, [id]);
 
-  const runAnalysis = useCallback(async () => {
+  const runAnalysis = useCallback(async (force = false) => {
     setAnalyzing(true);
     setError('');
     try {
       const res = await fetch('/api/contracts/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contractId: id }),
+        body: JSON.stringify({ contractId: id, force }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -86,6 +87,8 @@ export default function ContractDetailPage() {
       runAnalysis();
     }
   }, [contract, shouldAutoAnalyze, analyzing, runAnalysis]);
+
+  const evidenceFor = (risk: string) => contract?.analysisResult?.evidence?.find((e) => e.risk === risk)?.excerpt;
 
   const exportPDF = async () => {
     setExporting(true);
@@ -167,7 +170,7 @@ export default function ContractDetailPage() {
             <button onClick={exportPDF} disabled={exporting} className="btn btn-secondary" style={{ fontSize: 13 }}>
               {exporting ? <><span className="spinner" style={{ width: 14, height: 14 }} /> Exporting…</> : '⬇ PDF Report'}
             </button>
-            <button onClick={runAnalysis} disabled={analyzing} className="btn btn-ghost" style={{ fontSize: 13 }}>
+            <button onClick={() => runAnalysis(true)} disabled={analyzing} className="btn btn-ghost" style={{ fontSize: 13 }}>
               ↻ Re-analyze
             </button>
           </div>
@@ -198,7 +201,7 @@ export default function ContractDetailPage() {
               ? `${contract.extractedText.length.toLocaleString()} characters of text are ready to be analyzed by AI.`
               : 'Click below to start the AI analysis pipeline.'}
           </p>
-          <button onClick={runAnalysis} className="btn btn-primary" style={{ padding: '12px 32px', fontSize: 15 }}>
+          <button onClick={() => runAnalysis()} className="btn btn-primary" style={{ padding: '12px 32px', fontSize: 15 }}>
             {contract.status === 'error' ? 'Retry Analysis' : 'Run AI Analysis →'}
           </button>
         </div>
@@ -260,7 +263,14 @@ export default function ContractDetailPage() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {contract.analysisResult.risks.map((risk, i) => (
                   <div key={i} className="risk-item animate-in" style={{ animationDelay: `${i * 50}ms` }}>
-                    {risk}
+                    <div>
+                      {risk}
+                      {evidenceFor(risk) && (
+                        <q style={{ display: 'block', marginTop: 6, color: 'var(--text-secondary)', fontSize: 13, fontStyle: 'italic', lineHeight: 1.6 }}>
+                          {evidenceFor(risk)}
+                        </q>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

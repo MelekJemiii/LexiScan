@@ -3,46 +3,54 @@ export interface AnalysisResult {
   risks: string[];
   score: 'Low' | 'Medium' | 'High';
   suggestions: string[];
+  /** The sentence that triggered each risk, so a reader can check it in the contract. */
+  evidence: { risk: string; excerpt: string }[];
 }
 
-const HF_API_KEY = process.env.HUGGINGFACE_API_KEY;
-const HF_BASE = 'https://api-inference.huggingface.co/models';
+const HF_BASE = 'https://router.huggingface.co/hf-inference/models';
+const HF_TIMEOUT_MS = 20_000;
 
-// Risk keyword patterns with severity weights
+// Risk keyword patterns with severity weights.
+// Do not add the `g` flag: RegExp.test() then keeps `lastIndex` between calls, and every
+// second analysis on the same server misses clauses.
 const RISK_PATTERNS: { pattern: RegExp; label: string; weight: number }[] = [
-  { pattern: /\bindemnif(y|ication|ies)\b/gi, label: 'Indemnification clause detected — you may be liable for third-party losses', weight: 3 },
-  { pattern: /\bpenalt(y|ies)\b/gi, label: 'Penalty clause present — financial penalties may apply for breach', weight: 3 },
-  { pattern: /\bterminat(e|ion|ing)\b/gi, label: 'Termination clause — contract can be ended under specific conditions', weight: 2 },
-  { pattern: /\bliabilit(y|ies)\b/gi, label: 'Liability clause — defines your financial responsibility in disputes', weight: 3 },
-  { pattern: /\bautomatic.?renewal\b/gi, label: 'Auto-renewal clause — contract renews automatically unless cancelled', weight: 2 },
-  { pattern: /\bnon.?compet(e|ition)\b/gi, label: 'Non-compete clause — restricts your ability to work with competitors', weight: 3 },
-  { pattern: /\bexclusive\b/gi, label: 'Exclusivity clause — may prevent you from working with other parties', weight: 2 },
-  { pattern: /\bgoverning law\b/gi, label: 'Governing law clause — disputes will be resolved under a specific jurisdiction', weight: 1 },
-  { pattern: /\barbitrat(e|ion)\b/gi, label: 'Arbitration clause — waives your right to a jury trial', weight: 2 },
-  { pattern: /\bforce majeure\b/gi, label: 'Force majeure clause — parties may be excused from obligations in extreme events', weight: 1 },
-  { pattern: /\bconfidentialit(y|ies)\b/gi, label: 'Confidentiality clause — strict information disclosure restrictions', weight: 2 },
-  { pattern: /\bindefinitely\b/gi, label: 'Indefinite obligation — no clear end date on a commitment', weight: 3 },
-  { pattern: /\birrevocabl(e|y)\b/gi, label: 'Irrevocable terms — cannot be undone once agreed', weight: 3 },
-  { pattern: /\bunilateral(ly)?\b/gi, label: 'Unilateral modification rights — other party can change terms without consent', weight: 3 },
-  { pattern: /\bwaive(r|s)?\b/gi, label: 'Waiver clause — you may be giving up certain legal rights', weight: 2 },
-  { pattern: /\bliquidated damages\b/gi, label: 'Liquidated damages — pre-agreed financial penalties specified', weight: 3 },
-  { pattern: /\bintellectual property\b/gi, label: 'IP ownership clause — clarify who owns created work product', weight: 2 },
-  { pattern: /\bassign(ment|able)\b/gi, label: 'Assignment clause — contract obligations may be transferred to a third party', weight: 2 },
+  { pattern: /\bindemnif(y|ication|ies)\b/i, label: 'Indemnification clause detected — you may be liable for third-party losses', weight: 3 },
+  { pattern: /\bpenalt(y|ies)\b/i, label: 'Penalty clause present — financial penalties may apply for breach', weight: 3 },
+  { pattern: /\bterminat(e|ion|ing)\b/i, label: 'Termination clause — contract can be ended under specific conditions', weight: 2 },
+  { pattern: /\bliabilit(y|ies)\b/i, label: 'Liability clause — defines your financial responsibility in disputes', weight: 3 },
+  { pattern: /\b(automatic(ally)?.{0,3}renew(al|s|ed)?|auto.?renew(al|s)?)\b/i, label: 'Auto-renewal clause — contract renews automatically unless cancelled', weight: 2 },
+  { pattern: /\bnon.?compet(e|ition|ing)\b/i, label: 'Non-compete clause — restricts your ability to work with competitors', weight: 3 },
+  { pattern: /\bexclusive\b/i, label: 'Exclusivity clause — may prevent you from working with other parties', weight: 2 },
+  { pattern: /\bgoverning law\b/i, label: 'Governing law clause — disputes will be resolved under a specific jurisdiction', weight: 1 },
+  { pattern: /\barbitrat(e|ion)\b/i, label: 'Arbitration clause — waives your right to a jury trial', weight: 2 },
+  { pattern: /\bforce majeure\b/i, label: 'Force majeure clause — parties may be excused from obligations in extreme events', weight: 1 },
+  { pattern: /\bconfidentialit(y|ies)\b/i, label: 'Confidentiality clause — strict information disclosure restrictions', weight: 2 },
+  { pattern: /\bindefinitely\b/i, label: 'Indefinite obligation — no clear end date on a commitment', weight: 3 },
+  { pattern: /\birrevocabl(e|y)\b/i, label: 'Irrevocable terms — cannot be undone once agreed', weight: 3 },
+  { pattern: /\bunilateral(ly)?\b/i, label: 'Unilateral modification rights — other party can change terms without consent', weight: 3 },
+  { pattern: /\bwaive(r|s)?\b/i, label: 'Waiver clause — you may be giving up certain legal rights', weight: 2 },
+  { pattern: /\bliquidated damages\b/i, label: 'Liquidated damages — pre-agreed financial penalties specified', weight: 3 },
+  { pattern: /\bintellectual property\b/i, label: 'IP ownership clause — clarify who owns created work product', weight: 2 },
+  { pattern: /\bassign(ment|able)\b/i, label: 'Assignment clause — contract obligations may be transferred to a third party', weight: 2 },
 ];
 
 async function hfSummarize(text: string): Promise<string> {
+  const apiKey = process.env.HUGGINGFACE_API_KEY;
+  if (!apiKey) return generateRuleBasedSummary(text);
+
   const truncated = text.slice(0, 1800);
   try {
     const res = await fetch(`${HF_BASE}/facebook/bart-large-cnn`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${HF_API_KEY}`,
+        Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
         inputs: truncated,
         parameters: { max_length: 200, min_length: 60, do_sample: false },
       }),
+      signal: AbortSignal.timeout(HF_TIMEOUT_MS),
     });
 
     if (!res.ok) throw new Error(`HF API error: ${res.status}`);
@@ -74,23 +82,39 @@ function generateRuleBasedSummary(text: string): string {
   return summary;
 }
 
-function detectRisks(text: string): { risks: string[]; totalWeight: number } {
-  const detectedRisks: string[] = [];
-  let totalWeight = 0;
-  const seen = new Set<string>();
+const MAX_EXCERPT = 220;
 
-  for (const { pattern, label, weight } of RISK_PATTERNS) {
-    if (pattern.test(text) && !seen.has(label)) {
-      detectedRisks.push(label);
-      totalWeight += weight;
-      seen.add(label);
-    }
-  }
-
-  return { risks: detectedRisks, totalWeight };
+/** The sentence around a match. A bare clause title ("Termination.") also takes the next sentence. */
+function excerptAt(text: string, index: number, length: number): string {
+  const breaks = [...text.slice(0, index).matchAll(/\.\s|\n\n/g)];
+  const last = breaks.at(-1);
+  const start = Math.max(last ? last.index + last[0].length : 0, index - 120);
+  let end = index + length;
+  do {
+    const stop = text.slice(end + 1).search(/\.(\s|$)|\n\n/);
+    end = stop === -1 ? text.length : end + stop + 2;
+  } while (end < text.length && end - start < 40);
+  const excerpt = text.slice(start, end).replace(/\s+/g, ' ').trim();
+  return excerpt.length > MAX_EXCERPT ? `${excerpt.slice(0, MAX_EXCERPT).trimEnd()}...` : excerpt;
 }
 
-function calculateScore(totalWeight: number, riskCount: number): 'Low' | 'Medium' | 'High' {
+export function detectRisks(text: string) {
+  const risks: string[] = [];
+  const evidence: { risk: string; excerpt: string }[] = [];
+  let totalWeight = 0;
+
+  for (const { pattern, label, weight } of RISK_PATTERNS) {
+    const match = pattern.exec(text);
+    if (!match) continue;
+    risks.push(label);
+    evidence.push({ risk: label, excerpt: excerptAt(text, match.index, match[0].length) });
+    totalWeight += weight;
+  }
+
+  return { risks, evidence, totalWeight };
+}
+
+export function calculateScore(totalWeight: number, riskCount: number): 'Low' | 'Medium' | 'High' {
   if (totalWeight >= 10 || riskCount >= 6) return 'High';
   if (totalWeight >= 5 || riskCount >= 3) return 'Medium';
   return 'Low';
@@ -100,7 +124,7 @@ function generateSuggestions(risks: string[], score: 'Low' | 'Medium' | 'High'):
   const suggestions: string[] = [];
 
   if (score === 'High') {
-    suggestions.push('⚠️ HIGH RISK: Strongly recommend legal counsel before signing this contract.');
+    suggestions.push('High risk: strongly recommend legal counsel before signing this contract.');
   }
   if (score === 'Medium') {
     suggestions.push('Consult a lawyer to review the flagged clauses before proceeding.');
@@ -145,18 +169,17 @@ export async function analyzeContract(text: string): Promise<AnalysisResult> {
     return {
       summary: 'The extracted text is too short or unclear to analyze. Please upload a clearer document.',
       risks: [],
+      evidence: [],
       score: 'Low',
       suggestions: ['Ensure the document is readable and contains sufficient contract text.'],
     };
   }
 
-  const [summary, { risks, totalWeight }] = await Promise.all([
-    hfSummarize(text),
-    Promise.resolve(detectRisks(text)),
-  ]);
+  const { risks, evidence, totalWeight } = detectRisks(text);
+  const summary = await hfSummarize(text);
 
   const score = calculateScore(totalWeight, risks.length);
   const suggestions = generateSuggestions(risks, score);
 
-  return { summary, risks, score, suggestions };
+  return { summary, risks, score, suggestions, evidence };
 }

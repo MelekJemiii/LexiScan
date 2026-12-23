@@ -62,7 +62,7 @@ export default function HomePage() {
 
       <footer style={{ borderTop: '1px solid var(--border)', padding: '24px', textAlign: 'center' }}>
         <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-          2024 LexiScan. Not legal advice. Always consult a qualified attorney.
+          © {new Date().getFullYear()} LexiScan. Not legal advice. Always consult a qualified attorney.
         </p>
       </footer>
     </div>

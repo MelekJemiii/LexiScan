@@ -16,11 +16,11 @@ export async function POST(req: NextRequest) {
 
   try {
     const { name, email, password } = await req.json();
-    if (!name || !email || !password) {
+    if (![name, email, password].every((v) => typeof v === 'string' && v.trim())) {
       return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
     }
-    if (password.length < 6) {
-      return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 });
+    if (password.length < 8) {
+      return NextResponse.json({ error: 'Password must be at least 8 characters' }, { status: 400 });
     }
 
     await connectDB();
@@ -45,9 +45,8 @@ export async function POST(req: NextRequest) {
       path: '/',
     });
     return response;
-  } catch (error: unknown) {
+  } catch (error) {
     console.error('Register error:', error);
-    const message = error instanceof Error ? error.message : 'Internal server error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

@@ -10,17 +10,23 @@ export async function extractTextFromImage(buffer: Buffer): Promise<string> {
   }
 }
 
+const MIN_TEXT_LENGTH = 50;
+const MAX_OCR_PAGES = 10;
+
 export async function extractTextFromPDF(buffer: Buffer): Promise<string> {
+  const { PDFParse } = await import('pdf-parse');
+  const parser = new PDFParse({ data: new Uint8Array(buffer) });
   try {
-    // Dynamic import to avoid edge runtime issues
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const pdfParse = ((await import('pdf-parse')) as any).default ?? (await import('pdf-parse'));
-    const data = await pdfParse(buffer);
-    return data.text.trim();
-  } catch (error) {
-    console.error('PDF parse error, falling back to OCR:', error);
-    // Fallback to OCR for scanned PDFs
-    return extractTextFromImage(buffer);
+    const { text } = await parser.getText({ pageJoiner: '' });
+    if (text.trim().length >= MIN_TEXT_LENGTH) return text.trim();
+
+    // Scanned PDF: there is no text layer, so render the pages and OCR the images.
+    const { pages } = await parser.getScreenshot({ first: MAX_OCR_PAGES, scale: 2 });
+    const texts: string[] = [];
+    for (const page of pages) texts.push(await extractTextFromImage(Buffer.from(page.data)));
+    return texts.join('\n\n').trim();
+  } finally {
+    await parser.destroy();
   }
 }
 

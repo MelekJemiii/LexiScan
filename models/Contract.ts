@@ -5,6 +5,7 @@ export interface AnalysisResult {
   risks: string[];
   score: 'Low' | 'Medium' | 'High';
   suggestions: string[];
+  evidence?: { risk: string; excerpt: string }[];
   analyzedAt: Date;
 }
 
@@ -27,6 +28,7 @@ const AnalysisResultSchema = new Schema<AnalysisResult>(
     risks: [{ type: String }],
     score: { type: String, enum: ['Low', 'Medium', 'High'], required: true },
     suggestions: [{ type: String }],
+    evidence: [{ _id: false, risk: String, excerpt: String }],
     analyzedAt: { type: Date, default: Date.now },
   },
   { _id: false }

@@ -2,7 +2,13 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { cookies } from 'next/headers';
 
-const JWT_SECRET = process.env.JWT_SECRET!;
+function jwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error('JWT_SECRET must be set to at least 32 characters');
+  }
+  return secret;
+}
 
 export interface JWTPayload {
   userId: string;
@@ -18,12 +24,13 @@ export async function verifyPassword(password: string, hashedPassword: string): 
 }
 
 export function signToken(payload: JWTPayload): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
+  return jwt.sign(payload, jwtSecret(), { expiresIn: '7d' });
 }
 
 export function verifyToken(token: string): JWTPayload | null {
+  const secret = jwtSecret(); // outside the try: a missing secret is a setup error, not a bad token
   try {
-    return jwt.verify(token, JWT_SECRET) as JWTPayload;
+    return jwt.verify(token, secret, { algorithms: ['HS256'] }) as JWTPayload;
   } catch {
     return null;
   }

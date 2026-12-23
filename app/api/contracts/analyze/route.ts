@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { contractId } = await req.json();
+    const { contractId, force } = await req.json();
 
     if (!contractId) {
       return NextResponse.json(
@@ -38,23 +38,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 🔥 Prevent infinite frontend retry / duplicate processing
-    if (contract.status === 'processing') {
+    // Prevent infinite frontend retry / duplicate processing
+    // (a run older than the route's time limit crashed, so it may start again)
+    const running = Date.now() - contract.updatedAt.getTime() < maxDuration * 1000;
+    if (contract.status === 'processing' && running) {
       return NextResponse.json(
         { error: 'Analysis already in progress' },
         { status: 409 }
       );
     }
 
-    if (contract.status === 'analyzed') {
+    if (contract.status === 'analyzed' && !force) {
       return NextResponse.json({
         message: 'Already analyzed',
         analysisResult: contract.analysisResult,
         contractId: contract._id,
       });
     }
-
-    console.log('📄 Extracted text length:', contract.extractedText?.length);
 
     if (
       !contract.extractedText ||
@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
         contractId: contract._id,
       });
     } catch (analysisError) {
-      console.error('❌ Analysis failed:', analysisError);
+      console.error('Analysis failed:', analysisError);
 
       contract.status = 'error';
       contract.errorMessage =
@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
       );
     }
   } catch (error: unknown) {
-    console.error('❌ Analyze route error:', error);
+    console.error('Analyze route error:', error);
 
     const message =
       error instanceof Error ? error.message : 'Analysis failed';
