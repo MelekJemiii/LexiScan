@@ -1,5 +1,7 @@
 import { createWorker } from 'tesseract.js';
 
+const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
 export async function extractTextFromImage(buffer: Buffer): Promise<string> {
   const worker = await createWorker('eng');
   try {
@@ -31,25 +33,20 @@ export async function extractTextFromPDF(buffer: Buffer): Promise<string> {
 }
 
 export async function extractText(buffer: Buffer, mimeType: string): Promise<string> {
-  const isImage = mimeType.startsWith('image/');
-  const isPDF = mimeType === 'application/pdf';
+  if (mimeType === 'application/pdf') return extractTextFromPDF(buffer);
+  if (mimeType.startsWith('image/')) return extractTextFromImage(buffer);
 
-  if (isPDF) {
-    return extractTextFromPDF(buffer);
-  } else if (isImage) {
-    return extractTextFromImage(buffer);
+  if (mimeType === WORD) {
+    const mammoth = await import('mammoth');
+    return (await mammoth.extractRawText({ buffer })).value.trim();
   }
-
   throw new Error(`Unsupported file type: ${mimeType}`);
 }
 
-export function validateFileType(mimeType: string): boolean {
-  const allowed = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
-  return allowed.includes(mimeType);
-}
+/** A PDF breaks lines at the edge of the page. Join a sentence that goes on, or clauses are cut in two. */
+export const joinLines = (text: string) => text.replace(/\r/g, '').replace(/([^.;:!?\s])[ \t]*\n\s*(?=\p{Ll})/gu, '$1 ');
 
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+export function validateFileType(mimeType: string): boolean {
+  const allowed = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp', WORD];
+  return allowed.includes(mimeType);
 }

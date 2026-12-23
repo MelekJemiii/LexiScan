@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import type { Finding, Protection } from './analyzer';
+import type { Finding } from './analyzer';
 import { askJson } from './llm';
-import { emailTemplate, searchAnswer, type Answer, type Email } from './offline';
+import { emailTemplate, searchAnswer, type Answer, type Email, type Tone, type Wish } from './offline';
 import { realQuotes, search } from './search';
 
 export type { Answer, Email };
@@ -58,13 +58,53 @@ If the contract does not say, set found to false and say so.`,
   return searchAnswer(text, question);
 }
 
-export async function writeEmail(findings: Finding[], missing: Protection[]): Promise<Email & { source: 'ai' | 'template' }> {
-  const template = emailTemplate(findings, missing);
+const TONE: Record<Tone, string> = { friendly: 'friendly and warm', firm: 'polite but firm: these changes are needed before signing', short: 'very short, a few lines' };
+
+export async function writeEmail(wishes: Wish[], tone: Tone): Promise<Email & { source: 'ai' | 'template' }> {
+  const template = emailTemplate(wishes, tone);
   const ai = await askJson(
     z.object({ subject: z.string(), body: z.string() }),
     LAWYER,
-    `Rewrite this e-mail so that it sounds natural, friendly and firm, in the language of the quoted clauses. Keep every point and do not add new ones. Leave the signature empty.\n\nSubject: ${template.subject}\n\n${template.body}`,
+    `Rewrite this e-mail so that it sounds natural and ${TONE[tone]}, in the language of the quoted clauses. Keep every point and do not add new ones. Leave the signature empty.\n\nSubject: ${template.subject}\n\n${template.body}`,
     1500
   );
   return ai && ai.body.length > 80 ? { ...ai, source: 'ai' } : { ...template, source: 'template' };
+}
+
+export type Strength = 'softer' | 'stricter';
+
+/** Another wording for one clause: easier to accept, or safer for the person signing. */
+export async function adjustClause(finding: Finding, current: string, strength: Strength): Promise<string | null> {
+  const ai = await askJson(
+    z.object({ clause: z.string() }),
+    LAWYER,
+    `Original clause: ${finding.excerpt}\nProposed clause: ${current}\n\nWrite the proposed clause again, ${strength === 'softer' ? 'a little easier for the other side to accept' : 'a little safer for me, the person signing'}. Same language, one or two sentences. Keep the clause number and title if there is one. Do not add new amounts or dates.`,
+    600
+  );
+  const clause = ai?.clause.trim() ?? '';
+  return clause.length > 10 && clause !== current ? clause : null;
+}
+
+export interface Across extends Omit<Answer, 'quotes'> {
+  hits: { id: string; name: string; quote: string }[];
+}
+
+/** One question, all contracts. The hits always come from the search, so they always exist. */
+export async function answerAcross(contracts: { id: string; name: string; text: string }[], question: string): Promise<Across> {
+  const ranked = contracts
+    .flatMap((c) => search(c.text, question, 2).map((p) => ({ id: c.id, name: c.name, quote: p.text.replace(/\s+/g, ' '), score: p.score })))
+    .sort((a, b) => b.score - a.score)
+    .filter((h, i, all) => h.score > all[0].score * 0.5)
+    .slice(0, 8);
+  const hits = ranked.map(({ id, name, quote }) => ({ id, name, quote }));
+  if (!hits.length) return { answer: 'None of your contracts match these words. Try others, such as "renew" or "payment".', hits, source: 'search' };
+  const ai = await askJson(
+    z.object({ answer: z.string(), used: z.array(z.number()) }),
+    LAWYER,
+    `Passages from my contracts:\n${hits.map((h, i) => `[${i + 1}] (${h.name}) ${h.quote}`).join('\n')}\n\nQuestion: ${question}\n\nAnswer in at most three sentences and name the contracts, from these passages only. In "used", list the numbers of the passages that prove it. If they do not answer the question, say so.`,
+    700
+  );
+  const used = ai?.used.filter((n) => hits[n - 1]) ?? [];
+  if (ai && used.length) return { answer: ai.answer, hits: hits.filter((_, i) => used.includes(i + 1)), source: 'ai' };
+  return { answer: `${new Set(hits.map((h) => h.id)).size === 1 ? 'One contract mentions' : `${new Set(hits.map((h) => h.id)).size} contracts mention`} this:`, hits, source: 'search' };
 }

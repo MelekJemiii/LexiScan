@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/auth';
 
-const PUBLIC_PATHS = ['/', '/login', '/register'];
-const API_PUBLIC = ['/api/auth/login', '/api/auth/register'];
+const PUBLIC_PATHS = ['/', '/login', '/register', '/templates', '/privacy'];
+const API_PUBLIC = ['/api/auth/login', '/api/auth/register', '/api/shared/'];
 
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;

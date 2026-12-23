@@ -1,23 +1,31 @@
-import { NextResponse } from 'next/server';
-import { getAuthUser } from '@/lib/auth';
+import { NextRequest, NextResponse } from 'next/server';
+import { getAuthUser, verifyPassword } from '@/lib/auth';
+import { fail } from '@/lib/contracts';
 import { connectDB } from '@/lib/mongodb';
+import { rateLimit } from '@/lib/rateLimit';
+import Contract from '@/models/Contract';
 import User from '@/models/User';
 
 export async function GET() {
-  try {
-    const payload = await getAuthUser();
-    if (!payload) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+  const auth = await getAuthUser();
+  if (!auth) return fail('Please sign in again.', 401);
+  await connectDB();
+  const user = await User.findById(auth.userId).select('name email');
+  return user ? NextResponse.json({ user: { id: user.id, name: user.name, email: user.email } }) : fail('User not found', 404);
+}
 
-    await connectDB();
-    const user = await User.findById(payload.userId).select('-password');
-    if (!user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 });
-    }
-
-    return NextResponse.json({ user: { id: user._id, name: user.name, email: user.email } });
-  } catch {
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
+/** Deletes the account and every contract in it, after the password is checked. */
+export async function DELETE(req: NextRequest) {
+  const auth = await getAuthUser();
+  if (!auth) return fail('Please sign in again.', 401);
+  if (!rateLimit(`delete:${auth.userId}`, 5, 15 * 60_000).allowed) return fail('Too many attempts. Wait 15 minutes.', 429);
+  const { password } = await req.json().catch(() => ({}));
+  await connectDB();
+  const user = await User.findById(auth.userId);
+  if (!user || typeof password !== 'string' || !(await verifyPassword(password, user.password))) return fail('This password is not correct.', 403);
+  await Contract.deleteMany({ userId: user._id });
+  await user.deleteOne();
+  const res = NextResponse.json({ deleted: true });
+  res.cookies.delete('auth_token');
+  return res;
 }

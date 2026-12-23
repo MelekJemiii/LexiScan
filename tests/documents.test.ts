@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { jsPDF } from 'jspdf';
 import { analyze } from '../lib/analyzer';
 import { SAMPLE_CONTRACT } from '../lib/sample';
-import { extractText } from '../lib/ocr';
+import { extractText, joinLines } from '../lib/ocr';
 import { generateReport } from '../lib/report';
 
 describe('extractText', () => {
@@ -17,6 +17,10 @@ describe('extractText', () => {
   it('rejects other file types', async () => {
     await expect(extractText(Buffer.from('x'), 'text/html')).rejects.toThrow('Unsupported');
   });
+});
+
+it('joins a sentence that a PDF cut at the edge of the page', () => {
+  expect(joinLines('It renews unless\neither party writes.\n3. Next clause\n\nNew part')).toBe('It renews unless either party writes.\n3. Next clause\n\nNew part');
 });
 
 it('puts every clause and every suggestion in the report', async () => {

@@ -1,99 +1,162 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { Analysis, Finding, Severity } from '@/lib/analyzer';
-import type { Answer, Email, Rewrite } from '@/lib/assistant';
+import type { Answer, Email, Rewrite, Strength } from '@/lib/assistant';
 import { diffWords } from '@/lib/diff';
+import { fairClause, isFrench } from '@/lib/fair';
+import { TONES, type Tone } from '@/lib/offline';
+import type { Change } from '@/lib/versions';
+import { save, toWord } from '@/lib/word';
+import Icon from './Icon';
 
+export interface Note {
+  id: string;
+  clause: string;
+  author: string;
+  text: string;
+  guest: boolean;
+}
 export interface ReviewActions {
   ask: (question: string) => Promise<Answer>;
-  email: (findings: string[], missing: string[]) => Promise<Email>;
+  email: (findings: string[], missing: string[], tone: Tone, wording: Record<string, string>) => Promise<Email>;
+  accept?: (accepted: Record<string, string>) => void;
+  comment?: (clause: string, text: string) => Promise<Note>;
   /** Only when AI is available. */
   rewrite?: () => Promise<Rewrite[]>;
+  adjust?: (clause: string, current: string, strength: Strength) => Promise<string>;
+}
+interface Props {
+  name: string;
+  text: string;
+  analysis: Analysis;
+  actions: ReviewActions;
+  side: ReactNode;
+  tools?: ReactNode;
+  rewrites?: Rewrite[];
+  accepted?: Record<string, string>;
+  comments?: Note[];
+  changes?: Change[] | null;
+  broken?: { id: string; title: string; proof: string }[];
 }
 
-const TABS = ['Clauses', 'Missing', 'Ask', 'E-mail'] as const;
+const TABS = ['Clause', 'Missing', 'Ask', 'E-mail'] as const;
 type Tab = (typeof TABS)[number];
-const LEVELS: Record<Severity, string> = { high: 'Push back', medium: 'Check', low: 'Good to know' };
-const VERDICT = { High: 'Do not sign this yet', Medium: 'Worth a conversation first', Low: 'Nothing alarming' };
+export const LEVELS: Record<Severity, string> = { high: 'Change', medium: 'Discuss', low: 'Good to know' };
 
-function Marked({ text, findings, active, onPick }: { text: string; findings: Finding[]; active: string | null; onPick: (id: string) => void }) {
+interface PaperProps {
+  text: string;
+  findings: Finding[];
+  active: string | null;
+  accepted?: Record<string, string>;
+  comments?: Note[];
+  onPick: (id: string) => void;
+}
+
+/** The contract itself, with its highlights. */
+export function Paper({ text, findings, active, accepted = {}, comments = [], onPick }: PaperProps) {
   // Clauses can overlap, so cut the text at every start and end; the most serious clause wins.
   const pieces = useMemo(() => {
     const cuts = [...new Set([0, text.length, ...findings.flatMap((f) => [f.start, f.end])])].sort((a, b) => a - b);
-    return cuts.slice(0, -1).map((start, i) => ({ start, text: text.slice(start, cuts[i + 1]), finding: findings.find((f) => f.start <= start && f.end >= cuts[i + 1]) }));
+    return cuts.slice(0, -1).map((start, i) => ({ start, end: cuts[i + 1], finding: findings.find((f) => f.start <= start && f.end >= cuts[i + 1]) }));
   }, [text, findings]);
 
   return (
     <div className="paper-text">
-      {pieces.map(({ start, text: piece, finding }) =>
-        finding ? (
+      {pieces.map(({ start, end, finding }) => {
+        const piece = text.slice(start, end);
+        if (!finding) return <span key={start}>{piece}</span>;
+        const wording = accepted[finding.id];
+        const notes = comments.filter((c) => c.clause === finding.id).length;
+        const last = end === finding.end;
+        return (
           <mark
             key={start}
-            id={`mark-${finding.id}`}
+            id={start === finding.start ? `mark-${finding.id}` : undefined}
             className={`mark mark-${finding.severity}`}
             data-active={active === finding.id}
+            data-accepted={Boolean(wording)}
             role="button"
             tabIndex={0}
             aria-label={`${finding.title}: ${piece}`}
             onClick={() => onPick(finding.id)}
             onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onPick(finding.id))}
           >
-            {piece}
+            {wording ? <del>{piece}</del> : piece}
+            {wording && last && <> <ins>{wording}</ins></>}
+            {last && notes > 0 && <span className="note-count" title={`${notes} comments`}>{notes}</span>}
           </mark>
-        ) : (
-          <span key={start}>{piece}</span>
-        )
-      )}
+        );
+      })}
     </div>
   );
 }
 
-function Redline({ before, after }: { before: string; after: string }) {
+export function Redline({ before, after }: { before: string; after: string }) {
   return (
     <p className="redline">
-      {diffWords(before, after).map((p, i) => (p.kind === 'same' ? <span key={i}>{p.text} </span> : p.kind === 'removed' ? <del key={i}>{p.text} </del> : <ins key={i}>{p.text} </ins>))}
+      {diffWords(before, after).map((p, i) => (p.kind === 'same' ? <span key={i}>{p.text} </span> : p.kind === 'removed' ? <span key={i}><del>{p.text}</del> </span> : <span key={i}><ins>{p.text}</ins> </span>))}
     </p>
   );
 }
 
-function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
-  const [done, setDone] = useState(false);
+export function Bubble({ note, onDelete }: { note: Note; onDelete?: () => void }) {
   return (
-    <button className="btn btn-small" onClick={() => navigator.clipboard.writeText(text).then(() => (setDone(true), setTimeout(() => setDone(false), 1800)))}>
-      {done ? 'Copied' : label}
-    </button>
+    <div className="bubble">
+      <span className={`who ${note.guest ? '' : 'who-me'}`} aria-hidden="true">{note.author[0]?.toUpperCase()}</span>
+      <p><strong>{note.author}</strong> {note.text}</p>
+      {onDelete && <button className="btn btn-quiet" onClick={onDelete} aria-label="Delete this comment"><Icon name="x" size={16} /></button>}
+    </div>
   );
 }
 
-export default function ContractReview({ text, analysis, actions, savedRewrites = [] }: { text: string; analysis: Analysis; actions: ReviewActions; savedRewrites?: Rewrite[] }) {
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return <button className="btn" onClick={() => navigator.clipboard.writeText(text).then(() => (setDone(true), setTimeout(() => setDone(false), 1800)))}>{done ? 'Copied' : label}</button>;
+}
+
+const RISK = { High: 'high', Medium: 'medium', Low: 'low' } as const;
+const KIND = { changed: 'Changed', added: 'New', removed: 'Removed' };
+
+export default function ContractReview({ name, text, analysis, actions, side, tools, rewrites: savedRewrites = [], accepted: savedAccepted = {}, comments: savedComments = [], changes, broken = [] }: Props) {
   const { findings, protections, facts, score, summary } = analysis;
   const missing = protections.filter((p) => !p.present);
-  const [tab, setTab] = useState<Tab>('Clauses');
+  const french = useMemo(() => isFrench(text), [text]);
+  const [tab, setTab] = useState<Tab>('Clause');
+  const [view, setView] = useState<'contract' | 'changes'>('contract');
   const [active, setActive] = useState<string | null>(findings[0]?.id ?? null);
   const [rewrites, setRewrites] = useState(savedRewrites);
+  const [wording, setWording] = useState<Record<string, string>>(savedAccepted);
+  const [accepted, setAccepted] = useState(savedAccepted);
+  const [comments, setComments] = useState(savedComments);
+  const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [question, setQuestion] = useState('');
   const [thread, setThread] = useState<(Answer & { question: string })[]>([]);
   const [chosen, setChosen] = useState<string[]>(() => [...findings.filter((f) => f.severity === 'high').map((f) => f.id), ...missing.slice(0, 2).map((p) => p.id)]);
+  const [tone, setTone] = useState<Tone>('friendly');
   const [email, setEmail] = useState<Email | null>(null);
-  const paper = useRef<HTMLDivElement>(null);
   const [quote, setQuote] = useState<Finding | null>(null);
 
-  const scrollTo = (id: string) => {
-    const mark = document.getElementById(`mark-${id}`);
-    const box = paper.current;
-    if (mark && box && box.scrollHeight > box.clientHeight) box.scrollTo({ top: mark.offsetTop - box.clientHeight / 3, behavior: 'smooth' });
-  };
-  const pick = (id: string) => {
-    setTab('Clauses');
-    setActive(id);
-    document.getElementById(`note-${id}`)?.scrollIntoView({ block: 'nearest' });
-  };
-  useEffect(() => {
-    if (quote) scrollTo('quote');
-  }, [quote]);
+  const index = findings.findIndex((f) => f.id === active);
+  const current = findings[index];
+  const rewrite = rewrites.find((r) => r.id === active);
+  const proposal = current && (wording[current.id] ?? rewrite?.rewrite ?? fairClause(current, french));
 
+  const pick = (id: string, scroll = false) => {
+    setTab('Clause');
+    setView('contract');
+    setActive(id);
+    setQuote(null);
+    if (scroll) requestAnimationFrame(() => document.getElementById(`mark-${id}`)?.scrollIntoView({ block: 'center' }));
+  };
+  const accept = (id: string, value: string | null) => {
+    const next = { ...accepted };
+    if (value) next[id] = value;
+    else delete next[id];
+    setAccepted(next);
+    actions.accept?.(next);
+  };
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setError('');
@@ -115,140 +178,208 @@ export default function ContractReview({ text, analysis, actions, savedRewrites 
   const showQuote = (excerpt: string) => {
     const pattern = excerpt.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
     const match = new RegExp(pattern, 'i').exec(text);
-    if (match) setQuote({ id: 'quote', title: 'Quoted passage', severity: 'low', why: '', ask: '', excerpt, start: match.index, end: match.index + match[0].length });
+    if (!match) return;
+    setView('contract');
+    setQuote({ id: 'quote', title: 'Quoted passage', severity: 'medium', why: '', ask: '', excerpt, start: match.index, end: match.index + match[0].length });
+    requestAnimationFrame(() => document.getElementById('mark-quote')?.scrollIntoView({ block: 'center' }));
   };
+  const writeEmail = (withTone: Tone) => {
+    setTone(withTone);
+    return run(async () => setEmail(await actions.email(findings.map((f) => f.id).filter((id) => chosen.includes(id)), missing.map((p) => p.id).filter((id) => chosen.includes(id)), withTone, accepted)));
+  };
+  const word = () => run(async () => save(await toWord(name, text, findings.filter((f) => accepted[f.id]).map((f) => ({ start: f.start, end: f.end, replacement: accepted[f.id] }))), `${name.replace(/\.\w+$/, '')} with changes.docx`));
+  const changed = Object.keys(accepted).length;
 
   return (
-    <div className="review">
-      <section className="paper" ref={paper} aria-label="The contract">
-        <Marked text={text} findings={quote && tab === 'Ask' ? [quote] : findings} active={quote && tab === 'Ask' ? 'quote' : active} onPick={pick} />
-      </section>
-
-      <aside className="notes">
-        <div className={`verdict verdict-${score.toLowerCase()}`}>
-          <h2>{VERDICT[score]}</h2>
-          <p>{summary}</p>
-        </div>
-
-        {Object.values(facts).some((v) => v.length) && (
-          <dl className="facts">
-            {(Object.entries(facts) as [string, string[]][]).filter(([, v]) => v.length).map(([name, values]) => (
-              <div key={name}>
-                <dt>{name[0].toUpperCase() + name.slice(1)}</dt>
-                <dd>{values.join(', ')}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-
-        <div className="tabs" role="tablist">
-          {TABS.map((t) => (
-            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-              {t}
-              {t === 'Clauses' && <span className="count">{findings.length}</span>}
-              {t === 'Missing' && <span className="count">{missing.length}</span>}
+    <div className="ws">
+      <div className="side">
+        {side}
+        <nav className="card outline" aria-label="Clauses">
+          <h2>Clauses</h2>
+          {findings.map((f) => (
+            <button key={f.id} aria-current={f.id === active} onClick={() => pick(f.id, true)}>
+              <span className={`dot dot-${accepted[f.id] ? 'low' : f.severity}`} />
+              {f.title}
             </button>
           ))}
+        </nav>
+      </div>
+
+      <div className="review">
+        <div className="bar">
+          <strong className="name">{name}</strong>
+          <span className={`pill pill-${RISK[score]}`}>{score} risk</span>
+          <span className="push" />
+          {tools}
+          <button className="btn btn-brand" onClick={() => setTab('E-mail')}>Send changes</button>
         </div>
-        {error && <p className="error" role="alert">{error}</p>}
 
-        {tab === 'Clauses' && (
-          <div role="tabpanel">
-            {actions.rewrite && !rewrites.length && findings.some((f) => f.severity !== 'low') && (
-              <button className="btn btn-primary btn-wide" disabled={busy} onClick={() => run(async () => setRewrites(await actions.rewrite!()))}>
-                {busy ? 'Writing fairer clauses…' : 'Write a fairer version of each clause'}
-              </button>
-            )}
-            {findings.map((f) => {
-              const rewrite = rewrites.find((r) => r.id === f.id);
-              const open = active === f.id;
-              return (
-                <article key={f.id} id={`note-${f.id}`} className={`note note-${f.severity}`} data-open={open}>
-                  <button className="note-head" aria-expanded={open} onClick={() => (setActive(open ? null : f.id), open || scrollTo(f.id))}>
-                    <span>{f.title}</span>
-                    <span className="level">{LEVELS[f.severity]}</span>
-                  </button>
-                  {open && (
-                    <div className="note-body">
-                      <p>{rewrite?.explanation || f.why}</p>
-                      {rewrite ? (
-                        <>
-                          <Redline before={f.excerpt} after={rewrite.rewrite} />
-                          <CopyButton text={rewrite.rewrite} label="Copy new clause" />
-                        </>
-                      ) : (
-                        <p className="advice">{f.ask}</p>
-                      )}
-                    </div>
-                  )}
+        <section className="paper" aria-label="The contract">
+          {!!changes?.length && (
+            <div className="paper-tabs" role="tablist">
+              <button role="tab" aria-selected={view === 'contract'} onClick={() => setView('contract')}>Contract</button>
+              <button role="tab" aria-selected={view === 'changes'} onClick={() => setView('changes')}>What they changed <span className="pill">{changes.length}</span></button>
+            </div>
+          )}
+          {view === 'changes' && changes ? (
+            <div className="changes">
+              {changes.map((c, i) => (
+                <article key={i} className={`change ${c.risk ? 'change-risk' : ''}`}>
+                  <div className="row">
+                    <span className={`pill pill-${c.kind === 'added' ? 'low' : c.kind === 'removed' ? 'high' : 'medium'}`}>{KIND[c.kind]}</span>
+                    {c.risk && <strong className="error">{c.risk}. This was not in the last version.</strong>}
+                  </div>
+                  <Redline before={c.before} after={c.after} />
                 </article>
-              );
-            })}
-            {!findings.length && <p className="empty">No clause stands out. Look at the Missing tab before you sign.</p>}
-          </div>
-        )}
-
-        {tab === 'Missing' && (
-          <ul className="protections" role="tabpanel">
-            {protections.map((p) => (
-              <li key={p.id} data-present={p.present}>
-                <strong>{p.title}</strong>
-                {p.present ? <span>Found</span> : <p>{p.why} You could add:</p>}
-                {!p.present && <blockquote>{p.clause}</blockquote>}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {tab === 'Ask' && (
-          <div role="tabpanel">
-            <form className="ask" onSubmit={(e) => (e.preventDefault(), ask(question))}>
-              <input className="input" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="When do I get paid?" aria-label="Your question" maxLength={400} />
-              <button className="btn btn-primary" disabled={busy || !question.trim()}>{busy ? 'Reading…' : 'Ask'}</button>
-            </form>
-            {!thread.length && (
-              <div className="starters">
-                {['How can I end this contract?', 'Who owns the work?', 'When do I get paid?'].map((q) => (
-                  <button key={q} className="btn btn-small" disabled={busy} onClick={() => ask(q)}>{q}</button>
-                ))}
-              </div>
-            )}
-            {thread.map((t, i) => (
-              <article key={thread.length - i} className="answer">
-                <h3>{t.question}</h3>
-                <p>{t.answer}</p>
-                {t.quotes.map((q) => (
-                  <button key={q} className="quote" onClick={() => showQuote(q)} title="Show in the contract">{q}</button>
-                ))}
-              </article>
-            ))}
-          </div>
-        )}
-
-        {tab === 'E-mail' && (
-          <div role="tabpanel">
-            <fieldset className="choices">
-              <legend>What do you want to change?</legend>
-              {[...findings, ...missing].map((item) => (
-                <label key={item.id}>
-                  <input type="checkbox" checked={chosen.includes(item.id)} onChange={(e) => setChosen((c) => (e.target.checked ? [...c, item.id] : c.filter((x) => x !== item.id)))} />
-                  {'present' in item ? `Add: ${item.title.toLowerCase()}` : item.title}
-                </label>
               ))}
-            </fieldset>
-            <button className="btn btn-primary btn-wide" disabled={busy || !chosen.length} onClick={() => run(async () => setEmail(await actions.email(findings.map((f) => f.id).filter((id) => chosen.includes(id)), missing.map((p) => p.id).filter((id) => chosen.includes(id)))))}>
-              {busy ? 'Writing…' : 'Write the e-mail'}
-            </button>
-            {email && (
-              <div className="email">
-                <strong>{email.subject}</strong>
-                <textarea className="input" rows={16} value={email.body} onChange={(e) => setEmail({ ...email, body: e.target.value })} aria-label="E-mail text" />
-                <CopyButton text={`${email.subject}\n\n${email.body}`} label="Copy e-mail" />
+            </div>
+          ) : (
+            <Paper text={text} findings={quote ? [quote] : findings} active={quote ? 'quote' : active} accepted={quote ? {} : accepted} comments={comments} onPick={pick} />
+          )}
+        </section>
+
+        <aside className="panel">
+          <div className="stick">
+            <div className="tabs" role="tablist">
+              {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}
+            </div>
+            {error && <p className="error" role="alert">{error}</p>}
+
+            {tab === 'Clause' && (
+              <div className="pane" role="tabpanel">
+                {current ? (
+                  <>
+                    <div className="step">
+                      <span>{index + 1} of {findings.length}</span>
+                      <span className="row">
+                        <button className="btn" disabled={index < 1} onClick={() => pick(findings[index - 1].id, true)}>Previous</button>
+                        <button className="btn" disabled={index === findings.length - 1} onClick={() => pick(findings[index + 1].id, true)}>Next</button>
+                      </span>
+                    </div>
+                    <div className="row"><span className={`pill pill-${current.severity === 'low' ? 'low' : current.severity}`}>{LEVELS[current.severity]}</span></div>
+                    <h2>{current.title}</h2>
+                    <p className="soft">{rewrite?.explanation || current.why}</p>
+                    {proposal ? (
+                      <>
+                        <div className="card"><Redline before={current.excerpt} after={proposal} /></div>
+                        <div className="row">
+                          {accepted[current.id] === proposal ? (
+                            <button className="btn" onClick={() => accept(current.id, null)}>Undo</button>
+                          ) : (
+                            <button className="btn btn-dark" onClick={() => accept(current.id, proposal)}>Use it</button>
+                          )}
+                          {actions.adjust && (['softer', 'stricter'] as const).map((s) => (
+                            <button key={s} className="btn" disabled={busy} onClick={() => run(async () => setWording({ ...wording, [current.id]: await actions.adjust!(current.id, proposal, s) }))}>{s === 'softer' ? 'Softer' : 'Stricter'}</button>
+                          ))}
+                        </div>
+                        {!rewrite && <p className="soft">{current.ask}</p>}
+                      </>
+                    ) : (
+                      <p><strong>Tip.</strong> {current.ask}</p>
+                    )}
+                    {actions.rewrite && !rewrites.length && (
+                      <button className="btn" disabled={busy} onClick={() => run(async () => setRewrites(await actions.rewrite!()))}>{busy ? 'Writing…' : 'Adapt every wording to this contract'}</button>
+                    )}
+                    {actions.comment && (
+                      <>
+                        <hr className="rule" />
+                        {comments.filter((c) => c.clause === current.id).map((c) => <Bubble key={c.id} note={c} />)}
+                        <form className="ask" onSubmit={(e) => (e.preventDefault(), draft.trim() && run(async () => (setComments([...comments, await actions.comment!(current.id, draft)]), setDraft(''))))}>
+                          <input className="input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Comment on this clause" aria-label="Comment on this clause" maxLength={1000} />
+                          <button className="btn" disabled={busy || !draft.trim()}>Add</button>
+                        </form>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <p className="empty">No clause stands out. Look at the Missing tab before you sign.</p>
+                )}
+                {!!broken.length && (
+                  <div className="broken">
+                    <strong>{broken.length === 1 ? 'Breaks one of your rules' : `Breaks ${broken.length} of your rules`}</strong>
+                    <ul>{broken.map((r) => <li key={r.id}>{r.title}</li>)}</ul>
+                  </div>
+                )}
+                <p>{summary}</p>
+                <dl className="facts">
+                  {(Object.entries(facts) as [string, string[]][]).filter(([, v]) => v.length).map(([key, values]) => (
+                    <div key={key} style={{ display: 'contents' }}>
+                      <dt>{key[0].toUpperCase() + key.slice(1)}</dt>
+                      <dd>{values.join(', ')}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
+
+            {tab === 'Missing' && (
+              <div className="pane" role="tabpanel">
+                <h2>{missing.length ? `${missing.length} protections are missing` : 'The usual protections are there'}</h2>
+                {[...missing, ...protections.filter((p) => p.present)].map((p) => (
+                  <div key={p.id} className="gap" data-present={p.present}>
+                    <strong>{p.title}</strong>
+                    {p.present ? <span>Found</span> : <><p>{p.why} You could add:</p><blockquote>{p.clause}</blockquote></>}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {tab === 'Ask' && (
+              <div className="pane" role="tabpanel">
+                <h2>Ask about this contract</h2>
+                <form className="ask" onSubmit={(e) => (e.preventDefault(), ask(question))}>
+                  <input className="input" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="When do I get paid?" aria-label="Your question" maxLength={400} />
+                  <button className="btn btn-brand" disabled={busy || !question.trim()}>{busy ? 'Reading…' : 'Ask'}</button>
+                </form>
+                {!thread.length && (
+                  <div className="starters">
+                    {['Can they stop the project tomorrow?', 'Who owns the work?', 'When do I get paid?'].map((q) => <button key={q} className="btn" disabled={busy} onClick={() => ask(q)}>{q}</button>)}
+                  </div>
+                )}
+                {thread.map((t, i) => (
+                  <div key={thread.length - i} className="pane">
+                    <p className="mine">{t.question}</p>
+                    <p>{t.answer}</p>
+                    {t.quotes.map((q) => <button key={q} className="quote" onClick={() => showQuote(q)} title="Show in the contract">{q}</button>)}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {tab === 'E-mail' && (
+              <div className="pane" role="tabpanel">
+                <h2>Ask for changes</h2>
+                <fieldset className="choices">
+                  <legend>What do you want to change?</legend>
+                  {[...findings.filter((f) => f.severity !== 'low'), ...missing].map((item) => (
+                    <label key={item.id}>
+                      <input type="checkbox" checked={chosen.includes(item.id)} onChange={(e) => setChosen((c) => (e.target.checked ? [...c, item.id] : c.filter((x) => x !== item.id)))} />
+                      {'present' in item ? `Add: ${item.title.toLowerCase()}` : item.title}
+                    </label>
+                  ))}
+                </fieldset>
+                <div className="tabs" role="group" aria-label="Tone">
+                  {TONES.map((t) => <button key={t} role="tab" aria-selected={tone === t} disabled={busy || !chosen.length} onClick={() => (email ? writeEmail(t) : setTone(t))}>{t[0].toUpperCase() + t.slice(1)}</button>)}
+                </div>
+                <button className="btn btn-brand" disabled={busy || !chosen.length} onClick={() => writeEmail(tone)}>{busy ? 'Writing…' : email ? 'Write it again' : 'Write the e-mail'}</button>
+                {email && (
+                  <>
+                    <input className="input" value={email.subject} onChange={(e) => setEmail({ ...email, subject: e.target.value })} aria-label="Subject" />
+                    <textarea className="input" rows={13} value={email.body} onChange={(e) => setEmail({ ...email, body: e.target.value })} aria-label="E-mail text" />
+                    <div className="row">
+                      <a className="btn btn-dark" href={`mailto:?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`}><Icon name="mail" /> Open in my mail</a>
+                      <CopyButton text={`${email.subject}\n\n${email.body}`} label="Copy" />
+                    </div>
+                  </>
+                )}
+                <hr className="rule" />
+                <p className="soft">{changed ? `${changed === 1 ? 'One clause' : `${changed} clauses`} changed. In the Word file, the other side sees each change and can accept it.` : 'Press “Use it” on a clause to change it. You can then download a Word file with the changes marked.'}</p>
+                <button className="btn" disabled={busy || !changed} onClick={word}><Icon name="save" /> Word file with my changes</button>
               </div>
             )}
           </div>
-        )}
-      </aside>
+        </aside>
+      </div>
     </div>
   );
 }

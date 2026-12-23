@@ -1,9 +1,9 @@
 # LexiScan
 
-**See what you are about to sign.** LexiScan marks the clauses to push back on in your own contract, lists the
-protections that are missing, and helps you ask for better terms. It reads English and French.
+**Contracts, without the headache.** Upload a contract, see what is risky, agree on better words and never miss a date.
+LexiScan reads English and French.
 
-![A contract with highlighted clauses, and a fairer version with the changes marked](docs/review.png)
+![The workspace: clauses on the left, the contract in the middle, a fairer version on the right](docs/review.png)
 
 The home page runs a full review of a sample contract, or of text you paste, without an account.
 
@@ -11,13 +11,19 @@ The home page runs a full review of a sample contract, or of text you paste, wit
 
 | | Without AI | With AI |
 |---|---|---|
-| **Clauses** | 17 kinds of clause, highlighted in the text and sorted by how serious they are | Each clause explained, with a fairer version and the changes marked |
+| **Review** | 17 kinds of clause, highlighted and sorted by how serious they are, with fairer wording ready to use | The wording is adapted to your contract, and can be made softer or stricter |
 | **Missing protections** | 6 checks, each with a clause to add | |
-| **Key facts** | Parties, amounts, dates and periods | |
-| **Ask the contract** | The passages that match your question best (BM25 search) | A short answer with quotes |
-| **E-mail to the other side** | A template with the points you picked | The same points, in a natural tone |
+| **Word file with your changes** | Real tracked changes, so the other side sees each one in Word | |
+| **Versions** | Upload what they sent back: every change is listed, and a new risk gets a flag | |
+| **Dates** | Start, end, trial and the last day to stop a renewal, with a calendar file that has alarms | |
+| **My rules** | 8 rules to switch on, checked in every contract | |
+| **Follow-up board** | To check, negotiating, ready to sign, signed | |
+| **Sharing** | A link to read and comment on one contract, that you can close | |
+| **Templates** | 4 short agreements to fill in, as Word or text | |
+| **Questions** | The passages that match best, in one contract or in all of them (BM25) | A short answer with quotes |
+| **E-mail to the other side** | Three tones, with the points and the wording you picked | The same points, in a natural voice |
 
-There is also a PDF report, and OCR for scans and photos (English).
+It reads PDF, Word (.docx), scans and photos (OCR in English), and makes a PDF report.
 
 ## How it keeps the AI honest
 
@@ -28,7 +34,7 @@ There is also a PDF report, and OCR for scans and photos (English).
 
 ## Stack
 
-Next.js 16, React 19, TypeScript, MongoDB, Zod, pdf-parse, Tesseract.js, jsPDF, Vitest. The AI goes through any
+Next.js 16, React 19, TypeScript, MongoDB, Zod, pdf-parse, mammoth, docx, Tesseract.js, jsPDF, Vitest. The AI goes through any
 OpenAI-compatible API: Groq by default (free tier), or Ollama on your own computer.
 
 ## Run it
@@ -47,7 +53,9 @@ npm run dev                  # http://localhost:3000
 
 ## Limits
 
-- LexiScan helps you prepare. It is not legal advice.
+- LexiScan helps you prepare. It is not legal advice, and the templates need a lawyer's eye before something important.
+- There is no electronic signature: "signed" is a status that you set yourself.
+- Dates are read from the text. Check them against the original.
 - Without AI it recognises words, not meaning, so an unusual wording can slip through.
 - With AI on, the clauses or the text needed for an answer are sent to the AI provider.
 - The rate limiter is in memory, so it counts per server instance.

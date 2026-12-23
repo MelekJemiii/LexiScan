@@ -25,17 +25,17 @@ export default function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   };
 
   return (
-    <main className="auth">
+    <div className="auth-page"><main className="auth">
       <Logo />
       <h1>{register ? 'Create your account' : 'Sign in'}</h1>
       <form onSubmit={submit}>
-        {register && <label>Name<input className="input" name="name" autoComplete="name" required /></label>}
-        <label>E-mail<input className="input" name="email" type="email" autoComplete="email" required /></label>
-        <label>Password<input className="input" name="password" type="password" minLength={register ? 8 : undefined} autoComplete={register ? 'new-password' : 'current-password'} required /></label>
-        {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
-        <button className="btn btn-primary" disabled={busy}>{register ? 'Create account' : 'Sign in'}</button>
+        {register && <label className="field">Name<input className="input" name="name" autoComplete="name" required /></label>}
+        <label className="field">E-mail<input className="input" name="email" type="email" autoComplete="email" required /></label>
+        <label className="field">Password<input className="input" name="password" type="password" minLength={register ? 8 : undefined} autoComplete={register ? 'new-password' : 'current-password'} required /></label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="btn btn-brand" disabled={busy}>{register ? 'Create account' : 'Sign in'}</button>
       </form>
       <p>{register ? <>Already have one? <Link href="/login">Sign in</Link></> : <>New here? <Link href="/register">Create an account</Link></>}</p>
-    </main>
+    </main></div>
   );
 }

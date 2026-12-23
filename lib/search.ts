@@ -6,7 +6,7 @@ const tokens = (text: string) => (text.toLowerCase().normalize('NFD').replace(/\
 const SYNONYMS: Record<string, string[]> = {
   pay: ['fees', 'payabl', 'invoic', 'eur', 'amount'], paid: ['fees', 'payabl', 'invoic'], cost: ['fees', 'amount'], price: ['fees', 'amount'],
   leave: ['termin', 'notice'], quit: ['termin', 'notice'], stop: ['termin'], cancel: ['termin', 'renew'], end: ['termin', 'expire'],
-  own: ['intell', 'proper', 'belong'], owns: ['intell', 'proper', 'belong'], compet: ['compet'], long: ['months', 'term', 'years'], law: ['govern', 'jurisd'],
+  own: ['intell', 'proper', 'belong'], owns: ['intell', 'proper', 'belong'], compet: ['compet'], long: ['months', 'term', 'years'], law: ['govern', 'jurisd'], renew: ['renewe', 'renewa'],
 };
 
 export interface Passage {
